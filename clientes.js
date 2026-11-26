@@ -128,23 +128,123 @@
     const acharPorNome = nome => { let k = chaveNome(nome); return k ? clientesCompletos().find(c => chaveNome(c.nome) === k) || null : null; };
 
     async function api(rota, metodo, corpo) {
-        let resp = await fetch(API_URL + rota, {
-            method: metodo || "GET",
-            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + obterToken() },
-            body: corpo ? JSON.stringify(corpo) : undefined
-        });
+        let resp;
+        try {
+            resp = await fetch(API_URL + rota, {
+                method: metodo || "GET",
+                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + obterToken() },
+                body: corpo ? JSON.stringify(corpo) : undefined
+            });
+        } catch (falhaRede) { let e = new Error("Sem internet."); e.semRede = true; throw e; }
         let json = await resp.json().catch(() => ({}));
-        if (!resp.ok) { let e = new Error(json.erro || "Erro " + resp.status); e.status = resp.status; throw e; }
+        // 402 (mensalidade) e 5xx: não é recusa do cadastro, tenta de novo depois
+        if (!resp.ok) { let e = new Error(json.erro || "Erro " + resp.status); e.status = resp.status; e.semRede = resp.status === 402 || resp.status >= 500; throw e; }
         return json;
     }
+
+    // ---------- cadastro sem internet (fila no aparelho, igual às pesagens) ----------
+    // Salvou sem sinal: o cliente vai pro aparelho na hora (já serve pros dados
+    // de pagamento do relatório) e entra na fila "clientesPendentes". A
+    // sincronização manda a fila primeiro e só depois baixa a lista do
+    // servidor, mantendo por cima o que ainda não subiu. Recusado pelo
+    // servidor (ex.: outro celular cadastrou o mesmo nome): fica no aparelho
+    // marcado "não salvo", com o motivo, pra corrigir -- nada se perde.
+    const uuid = () => crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+    const lerPendentes = () => lerJson("clientesPendentes");
+    const gravarPendentes = l => localStorage.setItem("clientesPendentes", JSON.stringify(l));
+    // mesma forma que o servidor grava a chave (o PIX copia-e-cola precisa dela assim)
+    function normalizarChaveLocal(tipo, chave) {
+        const d = dig(chave);
+        if (tipo === "cpf" || tipo === "cnpj") return d;
+        if (tipo === "telefone") return "+" + (d.length <= 11 ? "55" + d : d);
+        if (tipo === "email") return String(chave).trim().toLowerCase();
+        const h = String(chave).trim().toLowerCase().replace(/-/g, "");
+        return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    }
+    function montarLocal(dados, anterior, novo) {
+        return {
+            id: dados.id, nome: dados.nome, documento: dados.documento || null, telefone: dados.telefone || null,
+            endereco: dados.endereco || null, bairro: dados.bairro || null, cidade: dados.cidade || null,
+            uf: (dados.uf || "").toUpperCase() || null, cep: dados.cep || null, observacao: dados.observacao || null,
+            contas: (dados.contas || []).map(k => ({
+                id: k.id, titular: k.titular, documento: dig(k.documento), bancoCodigo: dig(k.bancoCodigo).slice(0, 3), bancoNome: k.bancoNome || "",
+                agencia: k.agencia || "", tipoConta: k.tipoConta === "poupanca" ? "poupanca" : "corrente", conta: k.conta || "",
+                pixTipo: k.pixChave ? k.pixTipo : "", pixChave: k.pixChave ? normalizarChaveLocal(k.pixTipo, k.pixChave) : ""
+            })),
+            criadoPor: anterior ? anterior.criadoPor : localStorage.getItem("usuarioNome"),
+            pendente: true, novoLocal: !!novo
+        };
+    }
+    function guardarUm(c) {
+        let lista = clientesCompletos().filter(x => x.id !== c.id).concat(c).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+        guardarCompletos(lista);
+    }
+    function enfileirar(op) {
+        op.quando = Date.now() + Math.random();
+        let fila = lerPendentes();
+        let i = fila.findIndex(x => x.id === op.id);
+        if (op.tipo === "excluir") {
+            if (i >= 0 && fila[i].novo) fila.splice(i, 1); // nunca chegou no servidor: some e pronto
+            else if (i >= 0) fila[i] = op;
+            else fila.push(op);
+        } else if (i >= 0) { op.novo = fila[i].novo || op.novo; fila[i] = op; }
+        else fila.push(op);
+        gravarPendentes(fila);
+    }
+    // relê a fila antes de gravar: só tira se ninguém mexeu nesse cliente enquanto enviava
+    function tirarDaFila(op) { gravarPendentes(lerPendentes().filter(x => !(x.id === op.id && x.quando === op.quando))); }
+    async function enviarCliente(dados, novo) {
+        if (novo) return api("/api/clientes", "POST", dados);
+        try { return await api("/api/clientes/" + dados.id, "PUT", dados); }
+        catch (e) { if (e.status === 404) return api("/api/clientes", "POST", dados); throw e; }
+    }
+    let enviandoPendentes = null;
+    function enviarPendentes() {
+        if (!enviandoPendentes) enviandoPendentes = (async () => {
+            let recusas = [];
+            for (const op of lerPendentes()) {
+                try {
+                    if (op.tipo === "excluir") await api("/api/clientes/" + op.id, "DELETE");
+                    else {
+                        let salvo = await enviarCliente(op.dados, op.novo);
+                        // editado de novo enquanto enviava? fica a versão do aparelho até a próxima volta
+                        if (lerPendentes().some(x => x.id === op.id && x.quando !== op.quando)) { tirarDaFila(op); continue; }
+                        guardarUm(salvo);
+                    }
+                    tirarDaFila(op);
+                } catch (e) {
+                    if (e.semRede) break;
+                    tirarDaFila(op);
+                    if (op.tipo === "salvar") {
+                        let c = clientesCompletos().find(x => x.id === op.id);
+                        if (c) guardarUm(Object.assign({}, c, { pendente: false, recusado: e.message, novoLocal: op.novo }));
+                        recusas.push(`"${op.dados.nome}": ${e.message}`);
+                    }
+                }
+            }
+            if (recusas.length) alert(`Cliente cadastrado sem internet não foi aceito pelo sistema:\n\n${recusas.join("\n")}\n\nEle continua salvo neste aparelho. Abra Clientes, toque nele e corrija.`);
+        })().finally(() => { enviandoPendentes = null; });
+        return enviandoPendentes;
+    }
+    // lista do servidor + o que ainda está só no aparelho (pendente ou recusado), sem os excluídos na fila
+    function mesclarLocais(doServidor) {
+        let fila = lerPendentes();
+        let excluir = new Set(fila.filter(x => x.tipo === "excluir").map(x => x.id));
+        let locais = clientesCompletos().filter(c => c.pendente || c.recusado);
+        let ids = new Set(locais.map(c => c.id));
+        return doServidor.filter(c => !excluir.has(c.id) && !ids.has(c.id)).concat(locais).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    }
+    window.clientesPendentesCount = () => lerPendentes().length;
 
     // chamado pela sincronização: nunca derruba o resto (só leitura)
     window.sincronizarClientes = async function () {
         if (typeof obterToken !== "function" || !obterToken()) return;
         try {
+            if (podeEditar() && lerPendentes().length) await enviarPendentes();
             if (podeVer()) {
                 try {
-                    guardarCompletos(await api("/api/clientes"));
+                    let doServidor = await api("/api/clientes");
+                    guardarCompletos(mesclarLocais(doServidor));
                 } catch (e) {
                     if (e.status === 403) { localStorage.setItem("permClientes", "nenhum"); localStorage.removeItem("clientesCache"); }
                     else throw e;
@@ -539,7 +639,7 @@
         let comConta = todos.filter(c => (c.contas || []).length).length;
         el.innerHTML = `
             <div class="cliCabecalho">
-                <div><h2>Clientes</h2><small>${todos.length} cadastrado${todos.length === 1 ? "" : "s"} · ${comConta} com conta para pagamento</small></div>
+                <div><h2>Clientes</h2><small>${todos.length} cadastrado${todos.length === 1 ? "" : "s"} · ${comConta} com conta para pagamento${todos.some(c => c.pendente) ? ` · <span class="cliTextoPendente">${todos.filter(c => c.pendente).length} aguardando internet</span>` : ""}</small></div>
                 ${podeEditar() ? `<button type="button" class="cliBotaoPri cliNovo" data-acao="novo">${SVG.mais}Novo cliente</button>` : ""}
             </div>
             <label class="cliBusca">${SVG.busca}<input type="search" id="cliBuscaLista" placeholder="Buscar por nome, CPF, telefone ou cidade" value="${esc(filtroLista)}" autocomplete="off"></label>
@@ -560,12 +660,13 @@
     function cartaoCliente(c) {
         let contas = c.contas || [];
         let local = [c.cidade, c.uf].filter(Boolean).join(" - ");
+        let selo = c.recusado ? `<span class="cliChip cliChipRecusado">Não salvo no sistema: toque para corrigir</span>` : c.pendente ? `<span class="cliChip cliChipPendente">Aguardando internet</span>` : "";
         return `<button type="button" class="cliCartao" data-cliente="${c.id}">
             <span class="cliAvatar">${esc(iniciais(c.nome))}</span>
             <span class="cliCartaoTextos">
                 <b>${esc(c.nome)}</b>
                 <small>${[documentoParcial(c.documento), c.telefone ? formatarTelefone(c.telefone) : "", local].filter(Boolean).map(esc).join(" · ") || "Sem documento"}</small>
-                <span class="cliChips">${contas.map(k => `<span class="cliChip">${k.bancoCodigo ? esc(k.bancoNome || nomeBanco(k.bancoCodigo)) : "PIX"}${k.bancoCodigo && k.pixChave ? " + PIX" : ""}</span>`).join("") || `<span class="cliChip cliChipVazio">Sem conta para pagamento</span>`}</span>
+                <span class="cliChips">${selo}${contas.map(k => `<span class="cliChip">${k.bancoCodigo ? esc(k.bancoNome || nomeBanco(k.bancoCodigo)) : "PIX"}${k.bancoCodigo && k.pixChave ? " + PIX" : ""}</span>`).join("") || `<span class="cliChip cliChipVazio">Sem conta para pagamento</span>`}</span>
             </span>
         </button>`;
     }
@@ -709,11 +810,18 @@
                 box.querySelector("[data-k='pixChave']").value = mascaraDocumento(doc);
             } else if (acao === "excluir") {
                 if (!confirm(`Excluir o cliente "${cliente.nome}"? As pesagens dele continuam salvas.`)) return;
+                let foiPraFila = false;
                 try {
+                    if (cliente.novoLocal || !navigator.onLine) throw Object.assign(new Error(""), { semRede: true });
                     await api("/api/clientes/" + cliente.id, "DELETE");
-                    guardarCompletos(clientesCompletos().filter(x => x.id !== cliente.id));
-                    fechar(); desenharLista(); atualizarSugestoesNomes();
-                } catch (err) { erro(navigator.onLine ? err.message : "Sem internet: excluir precisa de conexão."); }
+                } catch (err) {
+                    if (!err.semRede) { erro(err.message); return; }
+                    enfileirar({ tipo: "excluir", id: cliente.id });
+                    foiPraFila = !cliente.novoLocal;
+                }
+                guardarCompletos(clientesCompletos().filter(x => x.id !== cliente.id));
+                fechar(); desenharLista(); atualizarSugestoesNomes();
+                if (foiPraFila && typeof avisoRapidoTela === "function") avisoRapidoTela("Cliente excluído neste aparelho. Some do sistema quando tiver internet.");
             } else if (acao === "salvar") {
                 lerContas();
                 let dados = {
@@ -729,22 +837,30 @@
                     observacao: modal.querySelector("#cliObs").value.trim(),
                     contas
                 };
+                if (!dados.id) dados.id = uuid();
+                dados.contas.forEach(k => { if (!k.id) k.id = uuid(); });
                 let problema = validarNoAparelho(dados);
                 if (problema) { erro(problema); return; }
-                if (!navigator.onLine) { erro("Sem internet: o cadastro de clientes precisa de conexão para salvar."); return; }
+                // mesma regra do servidor, conferida no aparelho (sem internet ele não tem como conferir)
+                let igual = clientesCompletos().find(x => x.id !== dados.id && (chaveNome(x.nome) === chaveNome(dados.nome) || (dados.documento && dig(x.documento) === dados.documento)));
+                if (igual) { erro(chaveNome(igual.nome) === chaveNome(dados.nome) ? "Já existe um cliente com esse nome. Use o nome completo para diferenciar." : `Esse CPF/CNPJ já está cadastrado no cliente "${igual.nome}".`); return; }
+                let novo = !cliente || !!cliente.novoLocal;
                 b.disabled = true; b.textContent = "Salvando…";
-                try {
-                    let salvo = await api(cliente ? "/api/clientes/" + cliente.id : "/api/clientes", cliente ? "PUT" : "POST", dados);
-                    let lista = clientesCompletos().filter(x => x.id !== salvo.id).concat(salvo).sort((a, b2) => a.nome.localeCompare(b2.nome, "pt-BR"));
-                    guardarCompletos(lista);
-                    fechar(); desenharLista(); atualizarSugestoesNomes();
-                    if (typeof avisoRapidoTela === "function") avisoRapidoTela("Cliente salvo.");
-                } catch (err) {
-                    erro(err.message); b.disabled = false; b.textContent = "Salvar";
+                let salvo = null;
+                if (navigator.onLine && !lerPendentes().some(x => x.id === dados.id)) {
+                    try { salvo = await enviarCliente(dados, novo); }
+                    catch (err) { if (!err.semRede) { erro(err.message); b.disabled = false; b.textContent = "Salvar"; return; } }
                 }
+                if (salvo) guardarUm(salvo);
+                else { guardarUm(montarLocal(dados, cliente, novo)); enfileirar({ tipo: "salvar", id: dados.id, dados, novo }); }
+                fechar(); desenharLista(); atualizarSugestoesNomes();
+                if (typeof avisoRapidoTela === "function") avisoRapidoTela(salvo ? "Cliente salvo." : "Cliente salvo neste aparelho. Já dá pra usar no relatório; vai para o sistema quando tiver internet.");
+                if (!salvo && navigator.onLine) enviarPendentes().then(() => { if (document.getElementById("telaClientes")) desenharLista(); });
             }
         });
         if (!cliente && !somenteVer) setTimeout(() => modal.querySelector("#cliNome").focus(), 50);
+        if (cliente && cliente.recusado) erro("Não foi salvo no sistema: " + cliente.recusado + " Corrija e toque em Salvar.");
+        else if (cliente && cliente.pendente) erro("");
     }
 
     // mesmas regras do servidor, pra avisar na hora (o servidor confere de novo)
@@ -875,6 +991,9 @@
         .cliChips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
         .cliChip { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #a5f3fc; background: rgba(34,211,238,0.12); border: 1px solid rgba(34,211,238,0.3); }
         .cliChipVazio { color: #a6b0c6; background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.12); }
+        .cliChipPendente { color: #fde68a; background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.45); }
+        .cliChipRecusado { color: #fecaca; background: rgba(248,113,113,0.14); border-color: rgba(248,113,113,0.5); }
+        .cliTextoPendente { color: #fbbf24; font-weight: 700; }
         .npSeloCliente { display: flex; align-items: center; gap: 6px; margin: 6px 2px 0; font-size: 13px; font-weight: 600; color: #4ade80; }
         .npSeloCliente svg { width: 15px; height: 15px; flex-shrink: 0; }
         .npSeloCliente[hidden] { display: none; }
