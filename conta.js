@@ -63,6 +63,28 @@
         .mcExtras b { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .mcUsuarios { font-size: 13px; color: #a6b0c6; }
         .mcAcima { color: #f59e0b; font-weight: 700; }
+        .mcFaturas { display: grid; gap: 10px; }
+        .mcFatura { display: grid; gap: 8px; padding: 14px; border-radius: 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); }
+        .mcFaturaAtrasada { border-color: rgba(251,146,60,0.6); background: rgba(251,146,60,0.08); }
+        .mcFaturaTopo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+        .mcFaturaTopo span { font-weight: 700; color: #fff; }
+        .mcFaturaTopo b { font-size: 22px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .mcFaturaQuando { font-size: 13px; color: #a6b0c6; }
+        .mcFaturaAtrasada .mcFaturaQuando { color: #fdba74; font-weight: 700; }
+        .mcItens { list-style: none; margin: 0; padding: 0; font-size: 13px; color: #a6b0c6; }
+        .mcItens li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+        .mcPix { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        .mcQr { width: 132px; height: 132px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: #fff; display: flex; align-items: center; justify-content: center; color: #475569; font-size: 12px; }
+        .mcQr svg { width: 100%; height: 100%; display: block; }
+        .mcPixAcoes { flex: 1 1 160px; min-width: 0; display: grid; gap: 8px; }
+        .mcPixAcoes button { margin: 0; min-height: 44px; border-radius: 12px; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+        .mcCopiar { color: #fff; background: #16a34a; border: none; }
+        .mcJaPaguei { color: #e5edf8; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16); }
+        .mcPixAcoes small { font-size: 12px; color: #8ea0bd; }
+        .mcInformado { margin: 0; font-size: 13px; color: #93c5fd; }
+        .mcPagas { display: grid; gap: 4px; font-size: 13px; color: #a6b0c6; }
+        .mcPagas div { display: flex; justify-content: space-between; gap: 10px; }
+        .mcPagas b { color: #4ade80; font-weight: 700; }
         .mcSuporte { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 12px; color: #fff; font-weight: 700; font-size: 15px; text-decoration: none; background: rgba(37,211,102,0.16); border: 1px solid rgba(37,211,102,0.5); }
         .mcSuporte svg { width: 18px; height: 18px; color: #4ade80; }
         .btnMinhaConta svg { width: 22px; height: 22px; }
@@ -173,6 +195,73 @@
         carregarMeuPlano(modal);
     };
 
+    // ---------- mensalidades (PIX direto para o dono do sistema) ----------
+    const hojeISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const diasAte = v => Math.round((Date.parse(v + "T12:00:00Z") - Date.parse(hojeISO() + "T12:00:00Z")) / 864e5);
+    const mesBR = c => String(c || "").split("-").reverse().join("/");
+    function abertasDe(p) { return (p.faturas || []).filter(f => f.situacao === "aberta").sort((a, b) => a.vencimento < b.vencimento ? -1 : 1); }
+    function desenharFaturas(p) {
+        let abertas = abertasDe(p), pagas = (p.faturas || []).filter(f => f.situacao === "paga").slice(0, 4);
+        if (!abertas.length && !pagas.length) return "";
+        let html = abertas.map(f => {
+            let d = diasAte(f.vencimento);
+            let quando = d > 0 ? "vence " + dataBR(f.vencimento) : d === 0 ? "vence hoje" : `venceu ${dataBR(f.vencimento)} · atrasada há ${-d} dia${d === -1 ? "" : "s"}`;
+            return `<div class="mcFatura${d < 0 ? " mcFaturaAtrasada" : ""}" data-fatura="${f.id}">
+                <div class="mcFaturaTopo"><span>Mensalidade ${mesBR(f.competencia)}</span><b>${rs(f.valor)}</b></div>
+                <small class="mcFaturaQuando">${quando}</small>
+                ${(f.itens || []).length > 1 ? `<ul class="mcItens">${f.itens.map(i => `<li><span>${esc(i.descricao)}</span><span>${rs(i.valor)}</span></li>`).join("")}</ul>` : ""}
+                ${p.pix ? `<div class="mcPix"><div class="mcQr" data-qr>QR Code…</div><div class="mcPixAcoes">
+                    <button type="button" class="mcCopiar" data-copiar>Copiar código PIX</button>
+                    ${f.informadoEm ? `<p class="mcInformado">Você avisou que pagou em ${dataBR(f.informadoEm)}. Aguardando a confirmação.</p>` : `<button type="button" class="mcJaPaguei" data-paguei>Já paguei</button>`}
+                    <small>PIX para ${esc(p.pix.nome)}</small></div></div>` : ""}
+            </div>`;
+        }).join("");
+        if (pagas.length) html += `<div class="mcPagas">${pagas.map(f => `<div><span>Mensalidade ${mesBR(f.competencia)} · ${rs(f.valor)}</span><b>paga ${dataBR(f.pagoEm)}</b></div>`).join("")}</div>`;
+        return `<div class="mcFaturas">${html}</div>`;
+    }
+    function codigoPix(p, f) {
+        return typeof window.montarPixCopiaECola === "function" && p.pix
+            ? window.montarPixCopiaECola({ chave: p.pix.chave, nome: p.pix.nome, cidade: p.pix.cidade, valor: f.valor, descricao: "PesoCerto " + f.competencia }) : "";
+    }
+    function prepararFaturas(caixa, p, modal) {
+        let abertas = abertasDe(p);
+        abertas.forEach(f => {
+            let el = caixa.querySelector(`[data-fatura="${f.id}"] [data-qr]`);
+            let cod = codigoPix(p, f);
+            if (!el) return;
+            if (!cod || typeof window.gerarQrSvg !== "function") { el.textContent = "Use o código"; return; }
+            window.gerarQrSvg(cod, 132).then(svg => { el.innerHTML = svg; }).catch(() => { el.textContent = "Use o código"; });
+        });
+        // tem mensalidade pra pagar: abre mostrando ela (sem teclado no nome)
+        if (abertas.length) { if (document.activeElement) document.activeElement.blur(); let cx = modal.querySelector(".mcCaixa"); if (cx) cx.scrollTop = 0; }
+        caixa.onclick = async e => {
+            let card = e.target.closest("[data-fatura]");
+            if (!card) return;
+            let f = abertas.find(x => x.id === card.dataset.fatura);
+            if (!f) return;
+            let b = e.target.closest("[data-copiar], [data-paguei]");
+            if (!b) return;
+            if (b.hasAttribute("data-copiar")) {
+                let cod = codigoPix(p, f);
+                try { await navigator.clipboard.writeText(cod); }
+                catch (err) { let ta = document.createElement("textarea"); ta.value = cod; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e2) {} ta.remove(); }
+                b.textContent = "Copiado! Cole no app do banco";
+                setTimeout(() => { b.textContent = "Copiar código PIX"; }, 3500);
+                return;
+            }
+            if (!confirm(`Confirma que já fez o PIX de ${rs(f.valor)} da mensalidade ${mesBR(f.competencia)}?\n\nO pagamento é conferido e a mensalidade é marcada como paga.`)) return;
+            b.disabled = true; b.textContent = "Enviando…";
+            try {
+                let resp = await fetch(API_URL + "/api/conta/faturas/" + f.id + "/informar", { method: "POST", headers: { "Authorization": "Bearer " + obterToken() } });
+                let d = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(d.erro || "Erro " + resp.status);
+                if (typeof avisoRapidoTela === "function") avisoRapidoTela("Aviso enviado. Assim que o pagamento for conferido, você recebe a confirmação.");
+                if (typeof window.verificarCobranca === "function") window.verificarCobranca();
+                carregarMeuPlano(modal);
+            } catch (err) { alert(err.message); b.disabled = false; b.textContent = "Já paguei"; }
+        };
+    }
+
     // "Meu plano": só o administrador da fazenda, só quando o dono do sistema
     // ligou a visibilidade (o servidor decide; aqui só desenha o que vier).
     async function carregarMeuPlano(modal) {
@@ -200,9 +289,11 @@
                     <div class="mcPlanoValor"><b>${valor}</b>${nota ? `<span>${nota}</span>` : ""}</div>
                     ${p.extras && p.extras.length ? `<ul class="mcExtras">${p.extras.map(x => `<li><span>${esc(x.descricao)} <small>${x.recorrente ? "todo mês" : "em " + String(x.mesReferencia).split("-").reverse().join("/")}</small></span><b>${rs(x.valor)}</b></li>`).join("")}</ul>` : ""}
                     <div class="mcUsuarios${acima ? " mcAcima" : ""}">${lim ? `${p.usuarios} de ${lim} usuários do plano` : `${p.usuarios} usuário(s) · plano sem limite de usuários`}${acima ? " · acima do limite, fale com o suporte" : ""}</div>
+                    ${desenharFaturas(p)}
                     ${zap ? `<a class="mcSuporte" href="https://wa.me/${zap}?text=${encodeURIComponent("Olá! Preciso de ajuda com o PesoCerto.")}" target="_blank" rel="noopener">${SVG.conversa}Falar com o suporte</a>` : ""}
                 </div>`;
             caixa.hidden = false;
+            prepararFaturas(caixa, p, modal);
             let sub = modal.querySelector(".mcTopo small");
             if (sub) sub.textContent = "Seu plano, nome, login e senha";
         } catch (e) { /* sem plano: a janela segue normal */ }

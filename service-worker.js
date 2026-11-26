@@ -1,4 +1,4 @@
-const CACHE_NAME = "pesagem-gado-v212";
+const CACHE_NAME = "pesagem-gado-v213";
 
 const urlsToCache = [
 "./",
@@ -21,7 +21,8 @@ const urlsToCache = [
 "lib/xlsx.full.min.js",
 "lib/zxing-browser.min.js",
     "clientes.js",
-    "conta.js"
+    "conta.js",
+    "cobranca.js"
 ];
 
 self.addEventListener("install", event => {

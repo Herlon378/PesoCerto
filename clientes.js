@@ -254,6 +254,8 @@
         let tamanho = Math.max(...rects.map(r => r[0] + r[2])) - menorX;
         return { modulos: Math.round(tamanho / modulo), quadrados: rects.map(r => [(r[0] - menorX) / modulo, (r[1] - menorY) / modulo, r[2] / modulo, r[3] / modulo]) };
     }
+    // QR pronto (SVG) para outras telas: mensalidade do PesoCerto em Minha conta
+    window.gerarQrSvg = async function (texto, px) { await carregarZxing(); return svgDoQr(matrizQr(texto), px); };
     function svgDoQr(m, px) {
         let margem = 4, total = m.modulos + margem * 2; // borda branca de 4 quadradinhos, como pede o padrão do QR
         return `<svg class="folhaPixQr" viewBox="0 0 ${total} ${total}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" aria-label="QR Code do PIX"><rect width="${total}" height="${total}" fill="#fff"/>${m.quadrados.map(q => `<rect x="${q[0] + margem}" y="${q[1] + margem}" width="${q[2]}" height="${q[3]}" fill="#000"/>`).join("")}</svg>`;

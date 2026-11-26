@@ -26,6 +26,9 @@
     window.abrirTelaAssinaturas = async function () {
         prepararEstilo();
         if (typeof trocarTela === "function") trocarTela("telaAssinaturas");
+        await recarregar();
+    };
+    async function recarregar() {
         let el = document.getElementById("assConteudo");
         if (!el) return;
         if (!estado.lista.length) el.innerHTML = `<p class="assVazio">Carregando…</p>`;
@@ -33,10 +36,14 @@
             [estado.lista, estado.planos, estado.config] = await Promise.all([api("/api/sistema/assinaturas"), api("/api/sistema/planos"), api("/api/sistema/assinaturas-config").catch(() => ({}))]);
             desenhar();
         } catch (e) { el.innerHTML = `<p class="assVazio">Não deu para carregar: ${esc(e.message)}</p>`; }
-    };
+    }
 
     function classeSituacao(a) {
         if (a.bloqueada) return ["Bloqueada", "assPillVermelho"];
+        let c = a.cobranca || {};
+        if (c.estado === "bloqueada") return [`Bloqueada por atraso (${c.dias} dias)`, "assPillVermelho"];
+        if (c.estado === "leitura") return [`Só consulta · ${c.dias} dias`, "assPillLaranja"];
+        if (c.estado === "atraso") return [`Atrasada ${c.dias} dia${c.dias === 1 ? "" : "s"}${c.seguradoAte ? " · segurada" : ""}`, "assPillAmbar"];
         if (a.valor.motivoGratis === "isento") return ["Grátis", "assPillAzul"];
         if (a.valor.motivoGratis === "gratis_ate") return ["Grátis até " + dataBR(a.valor.gratisAte), "assPillAzul"];
         if (a.situacao === "teste") return ["Em teste", "assPillAzul"];
@@ -50,6 +57,8 @@
         if (f === "gratis" && !(a.valor.motivoGratis === "isento" || a.valor.motivoGratis === "gratis_ate" || (a.valor.cheio === 0 && a.situacao === "ativa"))) return false;
         if (f === "teste" && a.situacao !== "teste") return false;
         if (f === "inativas" && !(a.situacao === "suspensa" || a.situacao === "cancelada" || a.bloqueada)) return false;
+        if (f === "atraso" && !["atraso", "leitura", "bloqueada"].includes((a.cobranca || {}).estado)) return false;
+        if (f === "informou" && !(a.faturas && a.faturas.informadas)) return false;
         let k = estado.busca.trim().toLowerCase();
         if (k && !(a.nome.toLowerCase().includes(k) || String(a.responsavel || "").toLowerCase().includes(k))) return false;
         return true;
@@ -63,19 +72,27 @@
         let cheio = L.filter(a => !a.principal && a.situacao !== "cancelada").reduce((s, a) => s + a.valor.cheio, 0);
         let gratis = L.filter(a => !a.principal && (a.valor.motivoGratis === "isento" || a.valor.motivoGratis === "gratis_ate"));
         let extras = L.reduce((s, a) => s + (a.valor.aPagar > 0 ? a.valor.totalExtras : 0), 0);
+        let emAberto = L.reduce((s, a) => s + (a.faturas ? a.faturas.totalAberto : 0), 0);
+        let comAberto = L.filter(a => a.faturas && a.faturas.abertas).length;
+        let atrasadas = L.filter(a => ["atraso", "leitura", "bloqueada"].includes((a.cobranca || {}).estado)).length;
+        let recebido = L.reduce((s, a) => s + (a.faturas ? a.faturas.recebidoMes : 0), 0);
+        let cfg = estado.config || {};
         el.innerHTML = `
-            <div class="assCabecalho"><div><h2>Assinaturas</h2><small>${L.length} fazenda${L.length === 1 ? "" : "s"} · nada é cobrado ainda: aqui você organiza planos e valores de cada cliente</small></div></div>
+            <div class="assCabecalho"><div><h2>Assinaturas</h2><small>${L.length} fazenda${L.length === 1 ? "" : "s"} · ${estado.config && estado.config.cobrancaAtiva ? "cobrança ligada: mensalidades por PIX direto na sua conta" : "cobrança desligada: aqui você organiza planos e valores de cada cliente"}</small></div></div>
             <div class="assVisivel${estado.config.mostrarPlano ? " assVisivelOn" : ""}">
                 <div><b>${estado.config.mostrarPlano ? "Os clientes veem o plano deles" : "Os clientes ainda não veem o plano"}</b>
                     <small>${estado.config.mostrarPlano ? "Aparece para o administrador de cada fazenda, em Minha conta. Mudança de plano, valor ou extra vira aviso no sininho dele." : "Ligue quando decidir os valores: cada fazenda recebe um aviso no sininho com o plano dela."}</small>
-                    <small>Suporte no WhatsApp: ${estado.config.suporteWhatsapp ? telefone(estado.config.suporteWhatsapp) : "não definido"}</small></div>
-                <div class="assVisivelAcoes"><button type="button" class="assBotaoSec" data-acao="suporte">WhatsApp do suporte</button><button type="button" class="${estado.config.mostrarPlano ? "assBotaoSec" : "assBotaoPri"}" data-acao="visivel">${estado.config.mostrarPlano ? "Esconder dos clientes" : "Mostrar para os clientes"}</button></div>
+                    <small>Suporte no WhatsApp: ${estado.config.suporteWhatsapp ? telefone(estado.config.suporteWhatsapp) : "não definido"}</small>
+                    <small>Cobrança: ${cfg.cobrancaAtiva ? `<b class="assLigada">ligada</b> desde ${dataBR(cfg.cobrancaInicio)} · PIX ${esc(cfg.pixChave)}` : "desligada (nenhuma mensalidade é gerada nem cobrada)"}</small></div>
+                <div class="assVisivelAcoes"><button type="button" class="assBotaoSec" data-acao="suporte">WhatsApp do suporte</button><button type="button" class="assBotaoSec" data-acao="cobranca">Cobrança e PIX</button><button type="button" class="${estado.config.mostrarPlano ? "assBotaoSec" : "assBotaoPri"}" data-acao="visivel">${estado.config.mostrarPlano ? "Esconder dos clientes" : "Mostrar para os clientes"}</button></div>
             </div>
             <div class="assKpis">
                 <div class="assKpi"><span>Receita mensal prevista</span><b>${rs(receita)}</b><small>${pagantes.length} pagante${pagantes.length === 1 ? "" : "s"}</small></div>
                 <div class="assKpi"><span>Se todos pagassem</span><b>${rs(cheio)}</b><small>valor cheio, sem os grátis</small></div>
                 <div class="assKpi"><span>Liberadas grátis</span><b>${gratis.length}</b><small>isentas ou grátis até uma data</small></div>
                 <div class="assKpi"><span>Extras no mês</span><b>${rs(extras)}</b><small>assistência, treinamento…</small></div>
+                <div class="assKpi"><span>Em aberto</span><b>${rs(emAberto)}</b><small>${comAberto} fazenda${comAberto === 1 ? "" : "s"}${atrasadas ? ` · <i class="assAcima">${atrasadas} em atraso</i>` : ""}</small></div>
+                <div class="assKpi"><span>Recebido no mês</span><b>${rs(recebido)}</b><small>mensalidades marcadas como pagas</small></div>
             </div>
             <div class="assAbas" role="tablist">
                 <button type="button" role="tab" data-aba="clientes" class="${estado.aba === "clientes" ? "assAbaAtiva" : ""}">Clientes</button>
@@ -95,13 +112,14 @@
                 else if (b.dataset.acao === "novoPlano") abrirPlano(null);
                 else if (b.dataset.acao === "visivel") trocarVisibilidade();
                 else if (b.dataset.acao === "suporte") abrirSuporte();
+                else if (b.dataset.acao === "cobranca") abrirCobranca();
             });
             el.addEventListener("input", e => { if (e.target.id === "assBusca") { estado.busca = e.target.value; desenharLista(); } });
         }
     }
 
     function desenharClientes() {
-        let filtros = [["todos", "Todos"], ["pagando", "Pagando"], ["gratis", "Grátis"], ["teste", "Em teste"], ["inativas", "Suspensas / canceladas"]];
+        let filtros = [["todos", "Todos"], ["pagando", "Pagando"], ["atraso", "Em atraso"], ["informou", "Avisou que pagou"], ["gratis", "Grátis"], ["teste", "Em teste"], ["inativas", "Suspensas / canceladas"]];
         document.getElementById("assAba").innerHTML = `
             <div class="assFiltros">
                 <input id="assBusca" class="assBusca" type="search" placeholder="Buscar fazenda ou responsável" value="${esc(estado.busca)}" autocomplete="off">
@@ -119,8 +137,9 @@
             let usuarios = a.limiteUsuarios ? `${a.uso.usuarios}/${a.limiteUsuarios}` : a.uso.usuarios;
             let acima = a.limiteUsuarios && a.uso.usuarios > a.limiteUsuarios;
             return `<button type="button" class="assCartao" data-fazenda="${a.fazendaId}">
-                <span class="assCartaoTopo"><b>${esc(a.nome)}</b><span class="assPill ${cls}">${esc(sit)}</span></span>
+                <span class="assCartaoTopo"><b>${esc(a.nome)}</b><span class="assPills"><span class="assPill ${cls}">${esc(sit)}</span>${a.faturas && a.faturas.informadas ? `<span class="assPill assPillAzul">Avisou que pagou</span>` : ""}</span></span>
                 <span class="assCartaoMeio"><span class="assPlano">${esc(a.planoNome || "Sem plano")}${a.valorPersonalizado !== null ? " · valor próprio" : ""}${a.descontoPct ? " · " + a.descontoPct + "% desc." : ""}${a.extras.filter(x => x.ativo).length ? " · " + a.extras.filter(x => x.ativo).length + " extra(s)" : ""}</span><span class="assPreco">${valor}</span></span>
+                ${a.faturas && a.faturas.abertas ? `<span class="assEmAberto">${a.faturas.abertas} mensalidade${a.faturas.abertas > 1 ? "s" : ""} em aberto · ${rs(a.faturas.totalAberto)}</span>` : ""}
                 <span class="assUso"><span class="${acima ? "assAcima" : ""}">${usuarios} usuário(s)</span><span>${a.uso.pesagens30} pesagens em 30 dias</span><span>último acesso ${a.uso.ultimoAcesso ? dataBR(String(a.uso.ultimoAcesso).slice(0, 10)) : "—"}</span></span>
             </button>`;
         }).join("") || `<p class="assVazio">Nenhuma fazenda nesse filtro.</p>`;
@@ -160,6 +179,31 @@
             });
     }
 
+    // ---------- cobrança: PIX de quem recebe + liga/desliga ----------
+    function abrirCobranca() {
+        let c = estado.config || {};
+        let tipos = [["cpf", "CPF"], ["cnpj", "CNPJ"], ["telefone", "Telefone"], ["email", "E-mail"], ["aleatoria", "Chave aleatória"]];
+        let chaveVisivel = c.pixTipo === "telefone" ? String(c.pixChave || "").replace(/^\+55/, "") : (c.pixChave || "");
+        let m = janela("Cobrança e PIX", `
+            <p class="assTextoFraco">As mensalidades são pagas por PIX direto na sua conta, sem taxa. O cliente vê o valor, o QR Code e o "copia e cola" em Minha conta; quando cair no banco, você marca como paga na ficha da fazenda.</p>
+            <div class="assGrade">
+                <label class="assCampo"><span>Tipo da chave</span><select id="acTipo"><option value="">Escolha</option>${tipos.map(([k, n]) => `<option value="${k}" ${c.pixTipo === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+                <label class="assCampo"><span>Chave PIX</span><input id="acChave" value="${esc(chaveVisivel)}" autocomplete="off"></label>
+                <label class="assCampo"><span>Nome de quem recebe</span><input id="acNome" value="${esc(c.pixNome || "")}" maxlength="60" placeholder="como está no banco"></label>
+                <label class="assCampo"><span>Cidade</span><input id="acCidade" value="${esc(c.pixCidade || "")}" maxlength="40"></label>
+            </div>
+            <label class="assCheck"><input type="checkbox" id="acAtiva" ${c.cobrancaAtiva ? "checked" : ""}> Cobrar as mensalidades</label>
+            <p class="assTextoFraco">Ligado: a mensalidade de cada fazenda aparece 10 dias antes do vencimento, com avisos no sininho. Com 8 dias de atraso o sistema dela fica só para consulta; com 16, bloqueia até pagar (você pode segurar isso na ficha). Nada é apagado e quem está grátis não recebe cobrança.${c.cobrancaAtiva ? "" : " Só gera mensalidades que vencem de hoje em diante."}</p>`,
+            async () => {
+                let ligar = m.q("#acAtiva").checked;
+                if (ligar && !c.cobrancaAtiva && !confirm("Ligar a cobrança agora?\n\nAs fazendas com valor a pagar passam a receber a mensalidade (10 dias antes do vencimento) e, se atrasarem, ficam só consulta (8 dias) e bloqueadas (16 dias).")) throw new Error("Cobrança não foi ligada.");
+                if (!ligar && c.cobrancaAtiva && !confirm("Desligar a cobrança?\n\nNinguém fica mais só consulta ou bloqueado por atraso. As mensalidades em aberto continuam na ficha de cada fazenda.")) throw new Error("Cobrança continua ligada.");
+                let r = await api("/api/sistema/assinaturas-config", "PUT", { pixTipo: m.q("#acTipo").value, pixChave: m.q("#acChave").value, pixNome: m.q("#acNome").value, pixCidade: m.q("#acCidade").value, cobrancaAtiva: ligar });
+                await recarregar();
+                if (ligar && !c.cobrancaAtiva && typeof avisoRapidoTela === "function") setTimeout(() => avisoRapidoTela(`Cobrança ligada: ${r.faturasGeradas} mensalidade(s) gerada(s) agora.`), 400);
+            });
+    }
+
     // ---------- janela: plano ----------
     function abrirPlano(p) {
         let m = janela(`${p ? "Editar plano" : "Novo plano"}`, `
@@ -192,9 +236,14 @@
                 <label class="assCampo"><span>Desconto (%)</span><input id="afDesconto" inputmode="decimal" value="${a.descontoPct || ""}" placeholder="0"></label>
                 <label class="assCampo"><span>Grátis até</span><input id="afGratisAte" type="date" value="${a.valor.gratisAte || ""}"></label>
                 <label class="assCampo"><span>Dia do vencimento</span><input id="afDia" inputmode="numeric" value="${a.diaVencimento}"></label>
+                <label class="assCampo"><span>Segurar bloqueio até</span><input id="afSegurar" type="date" value="${a.segurarBloqueioAte || ""}" title="Combinou de pagar depois: até essa data, atraso não deixa só consulta nem bloqueia"></label>
             </div>
             <label class="assCheck"><input type="checkbox" id="afIsento" ${a.isento ? "checked" : ""}> Liberar uso grátis (sem data para acabar)</label>
             <div class="assResumoValor" id="afResumo"></div>
+            ${a.principal ? "" : `<h3>Mensalidades</h3>
+            ${descreverCobranca(a)}
+            <div id="afFaturas"><p class="assTextoFraco">Carregando…</p></div>
+            <div class="assExtraNovo"><input id="afFatMes" type="month" value="${new Date().toISOString().slice(0, 7)}" aria-label="Mês da mensalidade"><button type="button" class="assBotaoSec" data-acao="gerarFatura">Gerar mensalidade deste mês</button></div>`}
             <h3>Cobranças extras</h3>
             <div id="afExtras"></div>
             <div class="assExtraNovo">
@@ -223,7 +272,7 @@
                     valorPersonalizado: m.q("#afValor").value.trim().replace(/\./g, "").replace(",", "."),
                     descontoPct: m.q("#afDesconto").value.trim().replace(",", ".") || 0,
                     gratisAte: m.q("#afGratisAte").value, diaVencimento: Number(m.q("#afDia").value),
-                    isento: m.q("#afIsento").checked, responsavel: m.q("#afResp").value, documento: m.q("#afDoc").value,
+                    isento: m.q("#afIsento").checked, segurarBloqueioAte: m.q("#afSegurar").value, responsavel: m.q("#afResp").value, documento: m.q("#afDoc").value,
                     telefone: m.q("#afTel").value, email: m.q("#afEmail").value, observacoes: m.q("#afObs").value
                 });
                 await window.abrirTelaAssinaturas();
@@ -256,10 +305,60 @@
             } catch (e) { m.q("#afTempo").innerHTML = `<li class="assTextoFraco">${esc(e.message)}</li>`; }
         };
         tempo();
+        const faturas = async () => {
+            let el = m.q("#afFaturas");
+            if (!el) return;
+            try {
+                let lista = await api("/api/sistema/assinaturas/" + id + "/faturas");
+                el.innerHTML = lista.length ? lista.map(f => {
+                    let st, cls, acoes = "";
+                    if (f.situacao === "paga") { st = `paga ${dataBR(f.pagoEm)}${f.forma ? " · " + esc(f.forma) : ""}`; cls = "assPillVerde"; acoes = `<button type="button" class="assRemover" data-desfazer="${f.id}">Desfazer</button>`; }
+                    else if (f.situacao === "cancelada") { st = "cancelada"; cls = "assPillCinza"; }
+                    else {
+                        let d = Math.round((Date.now() - Date.parse(f.vencimento + "T12:00:00")) / 864e5);
+                        st = d > 0 ? `atrasada ${d} dia${d === 1 ? "" : "s"}` : "em aberto"; cls = d > 0 ? "assPillAmbar" : "assPillAzul";
+                        acoes = `<button type="button" class="assBotaoPri assMini" data-pagar="${f.id}">Marcar paga</button><button type="button" class="assRemover" data-cancelar="${f.id}">Cancelar</button>`;
+                    }
+                    return `<div class="assFatura${f.situacao === "cancelada" ? " assInativo" : ""}">
+                        <span class="assFaturaMes"><b>${f.competencia.split("-").reverse().join("/")}</b><small>vence ${dataBR(f.vencimento)}${f.informadoEm && f.situacao === "aberta" ? ` · <span class="assInformou">avisou que pagou ${dataBR(f.informadoEm)}</span>` : ""}${f.observacao ? " · " + esc(f.observacao) : ""}</small></span>
+                        <b class="assFaturaValor">${rs(f.valor)}</b><span class="assPill ${cls}">${st}</span><span class="assFaturaAcoes">${acoes}</span></div>`;
+                }).join("") : `<p class="assTextoFraco">Nenhuma mensalidade gerada ainda.</p>`;
+            } catch (e) { el.innerHTML = `<p class="assTextoFraco">${esc(e.message)}</p>`; }
+        };
+        faturas();
+        const marcarPaga = fid => {
+            let p = janela("Marcar mensalidade como paga", `
+                <div class="assGrade">
+                    <label class="assCampo"><span>Pago em</span><input id="mpData" type="date" value="${new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date())}"></label>
+                    <label class="assCampo"><span>Forma</span><select id="mpForma"><option>PIX</option><option>Transferência</option><option>Dinheiro</option><option>Boleto</option><option>Outro</option></select></label>
+                </div>
+                <label class="assCampo"><span>Observação</span><input id="mpObs" maxlength="300" placeholder="opcional"></label>`,
+                async () => {
+                    await api("/api/sistema/faturas/" + fid + "/pagar", "POST", { pagoEm: p.q("#mpData").value, forma: p.q("#mpForma").value, observacao: p.q("#mpObs").value });
+                    faturas(); tempo(); recarregar();
+                });
+        };
         m.q("#afExtraTipo").addEventListener("change", () => { m.q("#afExtraMes").hidden = m.q("#afExtraTipo").value !== "uma"; m.q("#afExtraMes").value = m.q("#afExtraMes").value || new Date().toISOString().slice(0, 7); });
         m.el.addEventListener("click", async e => {
-            let b = e.target.closest("[data-acao='addExtra'], [data-acao='addNota'], [data-extra]");
+            let b = e.target.closest("[data-acao='addExtra'], [data-acao='addNota'], [data-extra], [data-acao='gerarFatura'], [data-pagar], [data-cancelar], [data-desfazer]");
             if (!b) return;
+            if (b.dataset.pagar) { marcarPaga(b.dataset.pagar); return; }
+            if (b.dataset.cancelar || b.dataset.desfazer || b.dataset.acao === "gerarFatura") {
+                try {
+                    if (b.dataset.cancelar) {
+                        let motivo = prompt("Cancelar esta mensalidade? O cliente não vai precisar pagar.\n\nMotivo (opcional):", "");
+                        if (motivo === null) return;
+                        await api("/api/sistema/faturas/" + b.dataset.cancelar + "/cancelar", "POST", { motivo });
+                    } else if (b.dataset.desfazer) {
+                        if (!confirm("Desfazer o pagamento? A mensalidade volta a ficar em aberto (e conta atraso de novo).")) return;
+                        await api("/api/sistema/faturas/" + b.dataset.desfazer + "/desfazer", "POST", {});
+                    } else {
+                        await api("/api/sistema/assinaturas/" + id + "/faturas", "POST", { competencia: m.q("#afFatMes").value });
+                    }
+                    m.erro(""); faturas(); tempo(); recarregar();
+                } catch (err) { m.erro(err.message); }
+                return;
+            }
             try {
                 if (b.dataset.extra) {
                     await api("/api/sistema/assinaturas/" + id + "/extras/" + b.dataset.extra, "DELETE");
@@ -277,6 +376,12 @@
                 desenharExtras(); previa(); tempo();
             } catch (err) { m.erro(err.message); }
         });
+    }
+
+    function descreverCobranca(a) {
+        let c = a.cobranca || {};
+        let txt = { atraso: `Atrasada há ${c.dias} dia${c.dias === 1 ? "" : "s"}: ${c.seguradoAte ? "segurada até " + dataBR(c.seguradoAte) : "fica só consulta em " + dataBR(c.leituraEm)}.`, leitura: `Só consulta há ${c.dias - 7} dia(s). Bloqueia em ${dataBR(c.bloqueioEm)}.`, bloqueada: `Bloqueada por atraso (${c.dias} dias). Marcar como paga libera na hora.` }[c.estado];
+        return txt ? `<p class="assAvisoCobranca assAviso_${c.estado}">${txt}${c.informado ? " O cliente avisou que pagou." : ""}</p>` : "";
     }
 
     // janela genérica com Salvar / Cancelar
@@ -318,7 +423,23 @@
         .assVisivelOn { background: rgba(74,222,128,0.09); border: 1px solid rgba(74,222,128,0.45); }
         .assVisivelOn b { color: #4ade80; }
         .assVisivelAcoes { display: flex; flex-wrap: wrap; gap: 8px; }
-        .assKpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px; }
+        .assLigada { color: #4ade80; }
+        .assKpi i { font-style: normal; }
+        .assPills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+        .assPillLaranja { color: #fdba74; background: rgba(234,88,12,0.18); }
+        .assEmAberto { font-size: 13px; font-weight: 700; color: #fbbf24; }
+        .assFatura { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+        .assFaturaMes small { display: block; font-size: 12px; color: var(--ink-muted); }
+        .assFaturaValor { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .assFaturaAcoes { display: flex; gap: 6px; justify-content: flex-end; }
+        .assMini { padding: 6px 10px !important; font-size: 13px !important; }
+        .assInformou { color: #60a5fa; font-weight: 700; }
+        .assAvisoCobranca { margin: 0; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; }
+        .assAviso_atraso { color: #fde68a; background: rgba(245,158,11,0.12); }
+        .assAviso_leitura { color: #fed7aa; background: rgba(234,88,12,0.16); }
+        .assAviso_bloqueada { color: #fecaca; background: rgba(248,113,113,0.14); }
+        @media (max-width: 600px) { .assFatura { grid-template-columns: 1fr auto; } .assFatura .assPill { justify-self: start; } .assFaturaAcoes { justify-content: flex-end; } }
+        .assKpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
         .assKpi { padding: 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
         .assKpi span { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-muted); }
         .assKpi b { display: block; margin-top: 4px; font-size: 22px; font-variant-numeric: tabular-nums; color: var(--ink); }
