@@ -2056,7 +2056,10 @@ textarea {
 }
 /* pé maior: impressora jato de tinta (HP DeskJet) não imprime os últimos
    ~10mm do papel e cortava a última linha da página */
-@page { size: A4; margin: 10mm 10mm 16mm; }
+/* sem "size: A4": a folha segue o papel da impressora. Travada em A4 numa
+   impressora com papel Carta (279mm), o pé da página era cortado e sumia a
+   última linha da lista (animais 55/56 do relatório 327) */
+@page { margin: 10mm 10mm 16mm; }
 
 /* estilo tipo folha A4 */
 @media print {
