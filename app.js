@@ -312,7 +312,17 @@ function somClique(){
 // do Android fechava o app de qualquer tela. Agora cada tela aberta entra
 // no histórico; o voltar volta pra anterior e, na tela inicial (Menu no
 // celular, Dashboard no computador), sai do app como qualquer aplicativo.
-let historicoTelas = { profundidade: 0, ignorarPops: 0, pelaSeta: false, iniciado: false };
+let historicoTelas = { profundidade: 0, ignorarPops: 0, pelaSeta: false, iniciado: false, passouPelaPesagem: false };
+
+// tem pesagem (ou conferência) aberta AGORA? Depois de finalizar/cancelar
+// os critérios ficam vazios -- aí as telas de pesagem que ficaram no
+// histórico não podem abrir de novo pelo voltar (dava pra continuar
+// lançando animais numa pesagem que já tinha sido salva)
+function pesagemAbertaAgora(){
+    let criterios = typeof criteriosPesagem !== "undefined" && Array.isArray(criteriosPesagem) && criteriosPesagem.length > 0;
+    let conferindo = typeof conferenciaEmAndamento === "function" && conferenciaEmAndamento();
+    return criterios || conferindo;
+}
 
 function telaRaizApp(){
     return document.body && document.body.classList.contains("modoDesktop") ? "telaDashboard" : "telaMenu";
@@ -389,6 +399,19 @@ window.addEventListener("popstate", e => {
     }
     historicoTelas.profundidade = Math.max(0, historicoTelas.profundidade - 1);
     let destino = (e.state && e.state.tela) || telaRaizApp();
+    // pesagem já finalizada/cancelada: o voltar NUNCA reabre a tela de
+    // pesagem (nem a Nova Pesagem daquela sessão) -- vai direto pro Menu e
+    // tira essas telas do histórico (o próximo voltar sai do app)
+    let telaDePesagem = destino === "telaPesagem" || destino === "telaConectarBalanca"
+        || (destino === "telaInicial" && historicoTelas.passouPelaPesagem);
+    if(telaDePesagem && !pesagemAbertaAgora()){
+        destino = telaRaizApp();
+        if(historicoTelas.profundidade > 0){
+            historicoTelas.ignorarPops++;
+            try { history.go(-historicoTelas.profundidade); } catch(err) { historicoTelas.ignorarPops--; }
+            historicoTelas.profundidade = 0;
+        }
+    }
     let logado = typeof obterToken === "function" && !!obterToken();
     if(destino === "telaLogin" && logado) destino = telaRaizApp();
     if(!document.getElementById(destino)) destino = telaRaizApp();
@@ -398,6 +421,8 @@ window.addEventListener("popstate", e => {
 
 function trocarTela(id){
     let telaAnterior = document.querySelector(".tela.ativa");
+    if(id === "telaPesagem") historicoTelas.passouPelaPesagem = true;
+    else if(id === telaRaizApp()) historicoTelas.passouPelaPesagem = false;
     registrarTelaNoHistorico(id, telaAnterior ? telaAnterior.id : null);
     if(typeof aoTrocarTelaConferencia === "function") aoTrocarTelaConferencia(id);
     document.querySelectorAll(".tela").forEach(t => t.classList.remove("ativa"));
@@ -1206,6 +1231,14 @@ function confirmarModalAcao(){
 function adicionarPeso(){
     let inputPeso = document.getElementById("displayPeso");
     if(!inputPeso) return;
+    // trava de segurança: sem pesagem aberta (já finalizada/cancelada) não
+    // entra animal nenhum, mesmo que a tela de pesagem apareça de algum jeito
+    if(!pesagemAbertaAgora()){
+        bipAlerta();
+        alert("Essa pesagem já foi finalizada. Para pesar de novo, comece uma Nova Pesagem.");
+        trocarTela(telaRaizApp());
+        return;
+    }
 
     let pesoNum = parseFloat(inputPeso.value.replace(",", "."));
 
@@ -1259,6 +1292,7 @@ function montarItemPesoCriterio(criterio, pesoNum, obs){
 }
 
 function efetivarLancamentoPeso(pesoNum){
+    if(!pesagemAbertaAgora()) return; // ver adicionarPeso
     let inputPeso = document.getElementById("displayPeso");
     let inputObs = document.getElementById("obs");
     // critérios com Faixa de Peso: o animal vai sozinho pro critério cuja

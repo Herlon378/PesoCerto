@@ -1,4 +1,4 @@
-const CACHE_NAME = "pesagem-gado-v218";
+const CACHE_NAME = "pesagem-gado-v219";
 
 const urlsToCache = [
 "./",
