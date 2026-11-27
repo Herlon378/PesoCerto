@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=33">
-    <link rel="stylesheet" href="admin.css?v=43">
+    <link rel="stylesheet" href="admin.css?v=44">
 </head>
 <body class="modoDesktop">
 
@@ -637,8 +637,8 @@
     <section class="ltHistorico" id="ltHistorico">
         <div class="ltHistoricoTopo">
             <div>
-                <h3>Transferências entre lotes</h3>
-                <p>Move cabeça e custo de um lote pro outro (ex: separar o refugo) — não é compra nem venda, não mexe no caixa.</p>
+                <h3>Transferências e baixas</h3>
+                <p>Transferência move cabeça e custo de um lote pro outro (ex: separar o refugo). Baixa (morte, sumiu, doação) tira o animal e deixa o custo dele pros que ficaram. Nenhuma das duas mexe no caixa.</p>
             </div>
             <select id="ltFiltroTransf" onchange="mostrarHistoricoTransferencias()" title="Filtrar por lote"></select>
         </div>
@@ -1335,7 +1335,7 @@
 <script src="lib/xlsx.full.min.js"></script>
 <script src="db.js?v=6"></script>
 <script src="app.js?v=51"></script>
-<script src="admin.js?v=54"></script>
+<script src="admin.js?v=55"></script>
 <script src="conferencia.js?v=1"></script>
 <script src="clientes.js?v=5"></script>
 <script src="conta.js?v=3"></script>
@@ -1413,6 +1413,53 @@
         <div class="botoes">
             <button class="btn-nao" onclick="fecharModalLote()">Cancelar</button>
             <button class="btn-sim" onclick="salvarLote()">Salvar</button>
+        </div>
+    </div>
+</div>
+
+<div id="modalBaixaLote" class="modal">
+    <div class="modal-box bxCaixa">
+        <h2 class="bxTitulo"><span class="bxTituloIcone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12h8"></path></svg></span>Dar baixa de animais</h2>
+        <p class="bxLote">Lote: <b id="bxLoteNome"></b></p>
+        <div class="bxSituacao" id="bxSituacao"></div>
+
+        <label class="bxRotulo">Motivo</label>
+        <div class="bxMotivos" id="bxMotivos">
+            <button type="button" data-motivo="morte" onclick="escolherMotivoBaixa('morte')">Morte</button>
+            <button type="button" data-motivo="sumiu" onclick="escolherMotivoBaixa('sumiu')">Sumiu</button>
+            <button type="button" data-motivo="doacao" onclick="escolherMotivoBaixa('doacao')">Doação</button>
+            <button type="button" data-motivo="outro" onclick="escolherMotivoBaixa('outro')">Outro</button>
+        </div>
+
+        <div class="bxLinha">
+            <div>
+                <label class="bxRotulo" for="bxQtd">Quantos animais</label>
+                <input id="bxQtd" inputmode="numeric" value="1" oninput="atualizarPreviaBaixa()">
+            </div>
+            <div>
+                <label class="bxRotulo" for="bxData">Data</label>
+                <input id="bxData" type="datetime-local">
+            </div>
+        </div>
+
+        <label class="bxRotulo">Valor da perda</label>
+        <div class="bxModos">
+            <label class="bxModo"><input type="radio" name="bxModo" value="custoMedio" checked onchange="atualizarPreviaBaixa()"><span><b>Custo médio por animal</b><small id="bxModoMedioInfo"></small></span></label>
+            <label class="bxModo"><input type="radio" name="bxModo" value="peso" onchange="atualizarPreviaBaixa()"><span><b>Peso × custo médio por kg</b><small id="bxModoPesoInfo"></small></span></label>
+        </div>
+        <div id="bxPesoBloco" style="display:none">
+            <label class="bxRotulo" for="bxPeso">Peso dos animais (kg, somado)</label>
+            <input id="bxPeso" inputmode="decimal" placeholder="Ex: 180" oninput="atualizarPreviaBaixa()">
+        </div>
+
+        <label class="bxRotulo" for="bxObs">Observação <small id="bxObsDica">(opcional)</small></label>
+        <input id="bxObs" maxlength="200" placeholder="Ex: picada de cobra, brinco 123">
+
+        <div class="bxPrevia" id="bxPrevia"></div>
+        <p id="bxErro" class="loginErro" style="display:none"></p>
+        <div class="botoes">
+            <button class="btn-nao" onclick="fecharModalBaixaLote()">Cancelar</button>
+            <button class="btn-sim bxConfirmar" id="bxConfirmar" onclick="confirmarBaixaLote()">Dar baixa</button>
         </div>
     </div>
 </div>

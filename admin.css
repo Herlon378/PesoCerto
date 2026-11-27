@@ -3177,3 +3177,68 @@ body.modoDesktop .navInstalarApp:hover { color: #fff; background: rgba(96,165,25
 /* janela "Avisos no celular" */
 body.modoDesktop .navAvisos { margin-top: 8px; }
 .modalAvisosCaixa { max-width: 460px; text-align: left; }
+
+/* ========================================
+   BAIXA DE ANIMAIS (morte, sumiu, doação)
+   ======================================== */
+body.modoDesktop .ltBtnBaixa {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+    width: auto; height: 36px; margin: 0; padding: 0 11px; border-radius: 9px; cursor: pointer;
+    font-size: 13px; font-weight: 700; white-space: nowrap; box-shadow: none;
+    color: #fbbf77; background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.35);
+}
+body.modoDesktop .ltBtnBaixa:hover:not(:disabled) { background: rgba(245,158,11,0.18); color: #fcd34d; }
+body.modoDesktop .ltBtnBaixa:disabled { opacity: 0.4; cursor: default; }
+.ltBtnBaixa svg { width: 15px; height: 15px; }
+.ltSeloBaixa {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; color: #fbbf77; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.3);
+}
+.ltSeloBaixa svg { width: 13px; height: 13px; }
+.ltEventoBaixa .ltEventoMarcador::after { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245,158,11,0.18); }
+.ltEventoPerda { color: #fca5a5 !important; }
+.ltEventoObs { margin-top: 5px; font-size: 12.5px; color: var(--ink-muted); }
+
+body.modoDesktop .modal-box.bxCaixa { max-width: 520px; }
+.bxTitulo { display: flex; align-items: center; gap: 10px; }
+.bxTituloIcone {
+    display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    color: #fbbf77; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.3);
+}
+.bxTituloIcone svg { width: 18px; height: 18px; }
+.bxLote { margin: -6px 0 12px; font-size: 14px; color: var(--ink-muted); }
+.bxLote b { color: var(--ink); }
+.bxSituacao { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.bxSituacao div { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border-radius: 10px; background: var(--surface-sunken); border: 1px solid var(--border); min-width: 0; }
+.bxSituacao span { font-size: 10.5px; font-weight: 700; letter-spacing: 0.3px; text-transform: uppercase; color: var(--ink-muted); }
+.bxSituacao b { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.bxRotulo { display: block; margin: 10px 0 5px; font-size: 12.5px; font-weight: 700; color: var(--ink-muted); }
+.bxRotulo small { font-weight: 500; }
+.bxMotivos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+body.modoDesktop .bxMotivos button {
+    width: auto; margin: 0; height: 38px; padding: 0 6px; border-radius: 10px; cursor: pointer; font-size: 13.5px; font-weight: 700; box-shadow: none;
+    color: var(--ink-muted); background: var(--surface-sunken); border: 1px solid var(--border-strong);
+}
+body.modoDesktop .bxMotivos button.bxMotivoAtivo { color: #1b1204; background: linear-gradient(180deg, #fbbf24, #f59e0b); border-color: #f59e0b; }
+.bxLinha { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+body.modoDesktop .modal-box.bxCaixa input:not([type="radio"]) { width: 100%; box-sizing: border-box; margin: 0; }
+.bxModos { display: grid; gap: 6px; }
+.bxModo { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 10px; cursor: pointer; background: var(--surface-sunken); border: 1px solid var(--border-strong); }
+.bxModo:has(input:checked) { border-color: #f59e0b; background: rgba(245,158,11,0.08); }
+body.modoDesktop .bxModo input[type="radio"] { width: 16px; height: 16px; margin: 2px 0 0; padding: 0; flex-shrink: 0; accent-color: #f59e0b; }
+.bxModo span { display: flex; flex-direction: column; gap: 1px; }
+.bxModo b { font-size: 13.5px; color: var(--ink); }
+.bxModo small { font-size: 12px; color: var(--ink-muted); }
+.bxPrevia { margin-top: 14px; padding: 11px 13px; border-radius: 12px; background: rgba(245,158,11,0.07); border: 1px solid rgba(245,158,11,0.28); font-size: 13px; color: var(--ink-muted); }
+.bxPrevia:empty { display: none; }
+.bxPrevia p { margin: 6px 0 0; line-height: 1.45; }
+.bxPrevia p b { color: var(--ink); }
+.bxPreviaTotal { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bxPreviaTotal span { font-weight: 700; color: var(--ink); }
+.bxPreviaTotal b { font-size: 19px; color: #fca5a5; }
+p.bxPreviaAviso { margin: 0; color: #fbbf77; }
+body.modoDesktop .bxConfirmar { background: linear-gradient(180deg, #f59e0b, #d97706) !important; color: #1b1204 !important; }
+@media (max-width: 560px) {
+    .bxSituacao { grid-template-columns: 1fr 1fr; }
+    .bxLinha { grid-template-columns: 1fr; }
+}

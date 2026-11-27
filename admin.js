@@ -475,6 +475,7 @@ const ICONES_LOTES = {
     "seta": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M13 6l6 6-6 6\"></path></svg>",
     "balanca": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3v18\"></path><path d=\"M5 7h14\"></path><path d=\"M5 7l-3 7a3 3 0 0 0 6 0z\"></path><path d=\"M19 7l-3 7a3 3 0 0 0 6 0z\"></path><path d=\"M8 21h8\"></path></svg>",
     "alerta": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z\"></path><path d=\"M12 9v4\"></path><path d=\"M12 17h.01\"></path></svg>",
+    "baixa": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"></circle><path d=\"M8 12h8\"></path></svg>",
     "desfazer": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 14L4 9l5-5\"></path><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"></path></svg>"
 };
 
@@ -509,12 +510,13 @@ function filtrarLotesTela(filtro) {
 
 // quantas transferências cada lote recebeu/enviou (do histórico já carregado)
 function contarTransferenciasDoLote(nome) {
-    let recebidas = 0, enviadas = 0;
+    let recebidas = 0, enviadas = 0, baixas = 0;
     transferenciasLotesCacheAdmin.forEach(t => {
+        if (t.tipo === "baixa") { if (t.loteOrigem === nome) baixas += Number(t.quantidade) || 0; return; }
         if (t.loteDestino === nome) recebidas++;
         if (t.loteOrigem === nome) enviadas++;
     });
-    return { recebidas, enviadas };
+    return { recebidas, enviadas, baixas };
 }
 
 function mostrarLotesTela() {
@@ -531,7 +533,7 @@ function mostrarLotesTela() {
     let set = (id, v) => { let el = document.getElementById(id); if (el) el.innerText = v; };
     set("ltKpiAtivos", lotes.filter(l => l.ativo).length);
     set("ltKpiAnimais", totalAnimais);
-    set("ltKpiTransf", transferenciasLotesCacheAdmin.length);
+    set("ltKpiTransf", transferenciasLotesCacheAdmin.filter(t => t.tipo !== "baixa").length);
     set("ltResumo", `${lotes.length} ${lotes.length === 1 ? "lote cadastrado" : "lotes cadastrados"}`);
 
     let busca = (document.getElementById("ltBusca")?.value || "").trim().toLowerCase();
@@ -558,7 +560,11 @@ function mostrarLotesTela() {
     let I = ICONES_LOTES;
     corpo.innerHTML = visiveis.map(l => {
         let n = saldo(l);
-        let { recebidas, enviadas } = contarTransferenciasDoLote(l.nome);
+        let { recebidas, enviadas, baixas } = contarTransferenciasDoLote(l.nome);
+        let movimentos = recebidas + enviadas + baixas;
+        let textoMov = movimentos === 0 ? "Nenhuma transferência ou baixa"
+            : [recebidas + enviadas > 0 ? `${recebidas} recebida${recebidas === 1 ? "" : "s"} · ${enviadas} enviada${enviadas === 1 ? "" : "s"}` : "",
+               baixas > 0 ? `${baixas} baixa${baixas === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
         let participacao = totalAnimais > 0 && l.ativo ? Math.round(n / totalAnimais * 100) : 0;
         return `
         <article class="ltCartao${l.ativo ? "" : " ltCartaoInativo"}${n === 0 ? " ltCartaoVazio" : ""}">
@@ -573,11 +579,12 @@ function mostrarLotesTela() {
                 ${n < 0 ? `<small class="ltNegativo" title="Foram vendidos mais animais do que o saldo do lote — confira a contagem">vendeu ${-n} a mais</small>` : ""}
             </div>
             <div class="ltBarra"><i style="width:${n > 0 ? Math.max(3, n / maior * 100) : 0}%"></i></div>
-            <button class="ltCartaoTransf" onclick='verTransferenciasDoLote(${jsonAtributo(l.nome)})' title="Ver as transferências deste lote" ${recebidas + enviadas === 0 ? "disabled" : ""}>
-                ${I.transf}<span>${recebidas + enviadas === 0 ? "Nenhuma transferência" : `${recebidas} recebida${recebidas === 1 ? "" : "s"} · ${enviadas} enviada${enviadas === 1 ? "" : "s"}`}</span>
+            <button class="ltCartaoTransf" onclick='verTransferenciasDoLote(${jsonAtributo(l.nome)})' title="Ver as transferências e baixas deste lote" ${movimentos === 0 ? "disabled" : ""}>
+                ${I.transf}<span>${textoMov}</span>
             </button>
             <footer class="ltCartaoAcoes">
                 <button class="ltBtnRelatorio" onclick='abrirRelatorioLoteDaTelaLotes(${jsonAtributo(l.nome)})'>${I.relatorio}<span>Ver relatório</span></button>
+                <button class="ltBtnBaixa" onclick='abrirModalBaixaLote(${jsonAtributo(l.nome)})' title="Dar baixa: morte, sumiu ou doação" ${n > 0 ? "" : "disabled"}>${I.baixa}<span>Baixa</span></button>
                 <button class="ltBtnIcone" onclick='abrirModalLote(${jsonAtributo(l)})' title="Renomear lote" aria-label="Renomear lote">${I.editar}</button>
                 <button class="ltBtnIcone ${l.ativo ? "ltBtnDesativar" : "ltBtnAtivar"}" onclick='alternarAtivoLote(${jsonAtributo(l.id)}, ${!l.ativo})' title="${l.ativo ? "Desativar lote" : "Reativar lote"}" aria-label="${l.ativo ? "Desativar lote" : "Reativar lote"}">${l.ativo ? I.desativar : I.ativar}</button>
                 <button class="ltBtnIcone ltBtnExcluir" onclick='excluirLote(${jsonAtributo(l.id)}, ${jsonAtributo(l.nome)})' title="Excluir lote" aria-label="Excluir lote">${I.lixeira}</button>
@@ -855,7 +862,7 @@ function mostrarHistoricoTransferencias() {
 
     // filtro por lote: só os lotes que aparecem em alguma transferência
     let sel = document.getElementById("ltFiltroTransf");
-    let nomes = [...new Set(transferenciasLotesCacheAdmin.flatMap(t => [t.loteOrigem, t.loteDestino]))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    let nomes = [...new Set(transferenciasLotesCacheAdmin.flatMap(t => [t.loteOrigem, t.loteDestino]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     let filtro = sel ? sel.value : "";
     if (sel) {
         sel.innerHTML = `<option value="">Todos os lotes</option>` + nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
@@ -866,13 +873,14 @@ function mostrarHistoricoTransferencias() {
     let lista = transferenciasLotesCacheAdmin.filter(t => !filtro || t.loteOrigem === filtro || t.loteDestino === filtro);
 
     if (lista.length === 0) {
-        corpo.innerHTML = `<p class="ltVazio">${filtro ? "Nenhuma transferência deste lote." : "Nenhuma transferência registrada ainda."}</p>`;
+        corpo.innerHTML = `<p class="ltVazio">${filtro ? "Nenhuma transferência ou baixa deste lote." : "Nenhuma transferência ou baixa registrada ainda."}</p>`;
         return;
     }
     corpo.innerHTML = lista.map(t => {
         let [dia, hora] = String(t.data || "—").split(",");
         let pesada = Array.isArray(t.pesos) && t.pesos.length > 0;
         let destaque = nome => filtro && nome === filtro ? " ltLoteDestaque" : "";
+        if (t.tipo === "baixa") return htmlEventoBaixa(t, dia, hora, destaque);
         return `
         <div class="ltEvento">
             <div class="ltEventoData"><b>${esc(dia)}</b><small>${esc((hora || "").trim().slice(0, 5))}</small></div>
@@ -898,7 +906,9 @@ function mostrarHistoricoTransferencias() {
 }
 
 async function excluirTransferenciaLote(id) {
-    if (!await confirmarModerno("Desfazer esta transferência? Os animais voltam pro lote de origem.")) return;
+    let alvo = transferenciasLotesCacheAdmin.find(t => t.id === id);
+    let ehBaixa = alvo && alvo.tipo === "baixa";
+    if (!await confirmarModerno(ehBaixa ? "Desfazer esta baixa? Os animais voltam a contar no lote." : "Desfazer esta transferência? Os animais voltam pro lote de origem.")) return;
     try {
         let token = obterToken();
         let resp = await fetch(`${API_URL}/api/transferencias-lotes/${id}`, {
@@ -1654,7 +1664,7 @@ async function mostrarCustoPorLote() {
             origem.kgVendido += Number(t.kgTotal) || 0;
             origem.custoCompra -= t.valorTotal;
         }
-        if (dentroDoCicloAtual(t.loteDestino, t.data)) {
+        if (t.loteDestino && dentroDoCicloAtual(t.loteDestino, t.data)) {
             let destino = grupoDoLote(t.loteDestino);
             destino.comprados += t.quantidade;
             destino.kgComprado += Number(t.kgTotal) || 0;
@@ -2134,14 +2144,24 @@ function calcularRelatorioLote(nomeLote) {
             });
         }
     });
+    // baixas (morte, sumiu, doação): saem da contagem e do peso, mas o custo
+    // fica no lote (valorTotal 0) -- os que sobraram carregam o custo delas
+    let baixados = 0, kgBaixado = 0, valorPerdas = 0, baixas = [];
     transferenciasLotesCacheAdmin.filter(t => t.loteOrigem === nomeLote && noCicloAtual(t.data)).forEach(t => {
+        if (t.tipo === "baixa") {
+            baixados += t.quantidade;
+            kgBaixado += Number(t.kgTotal) || 0;
+            valorPerdas += Number(t.valorPerda) || 0;
+            baixas.push(t);
+            return;
+        }
         vendidos += t.quantidade;
         kgVendido += Number(t.kgTotal) || 0;
         custoCompra -= t.valorTotal;
     });
 
-    let headcount = comprados - vendidos;
-    let kgAtual = kgComprado - kgVendido;
+    let headcount = comprados - vendidos - baixados;
+    let kgAtual = kgComprado - kgVendido - kgBaixado;
     let gastoTotal = custoCompra + custoInsumos;
     let custoRestante = Math.round((gastoTotal - receitaVenda) * 100) / 100; // sem sobra de fração de centavo
     let custoMedioAnimalRestante = headcount > 0 ? custoRestante / headcount : 0;
@@ -2155,11 +2175,11 @@ function calcularRelatorioLote(nomeLote) {
     let primeiraCompraISO = datasCompra[0] || null;
     let diasEmPosse = primeiraCompraISO ? Math.max(0, Math.floor((new Date() - new Date(primeiraCompraISO + "T00:00:00")) / 86400000)) : null;
 
-    return { animaisSemPeso, nomeLote, headcount, comprados, vendidos, kgComprado, kgVendido, kgAtual, custoCompra, custoInsumos, gastoTotal, receitaVenda, custoRestante, custoMedioAnimalRestante, custoPorKg, pesoMedioCompra, custoMedioCompraAnimal, primeiraCompraISO, diasEmPosse, insumosPorCategoria, animaisDetalhados };
+    return { baixados, kgBaixado, valorPerdas, baixas, animaisSemPeso, nomeLote, headcount, comprados, vendidos, kgComprado, kgVendido, kgAtual, custoCompra, custoInsumos, gastoTotal, receitaVenda, custoRestante, custoMedioAnimalRestante, custoPorKg, pesoMedioCompra, custoMedioCompraAnimal, primeiraCompraISO, diasEmPosse, insumosPorCategoria, animaisDetalhados };
 }
 
 function gerarRelatorioLotePDF(nomeLote) {
-    let { animaisSemPeso, headcount, comprados, vendidos, kgComprado, kgVendido, kgAtual, custoCompra, custoInsumos, gastoTotal, receitaVenda, custoRestante, custoMedioAnimalRestante, custoPorKg, pesoMedioCompra, custoMedioCompraAnimal, primeiraCompraISO, diasEmPosse, insumosPorCategoria, animaisDetalhados } = calcularRelatorioLote(nomeLote);
+    let { baixados, valorPerdas, animaisSemPeso, headcount, comprados, vendidos, kgComprado, kgVendido, kgAtual, custoCompra, custoInsumos, gastoTotal, receitaVenda, custoRestante, custoMedioAnimalRestante, custoPorKg, pesoMedioCompra, custoMedioCompraAnimal, primeiraCompraISO, diasEmPosse, insumosPorCategoria, animaisDetalhados } = calcularRelatorioLote(nomeLote);
 
     const { jsPDF } = window.jspdf;
     let pdf = new jsPDF();
@@ -2196,6 +2216,7 @@ function gerarRelatorioLotePDF(nomeLote) {
     linhaResumo("Animais atuais:", String(headcount));
     linhaResumo("Total comprado neste ciclo:", String(comprados));
     linhaResumo("Total vendido neste ciclo:", String(vendidos));
+    if (baixados > 0) linhaResumo("Baixas (morte/sumiu/doação):", baixados + " · perda R$ " + formatarMoeda(valorPerdas));
     linhaResumo("Peso total comprado:", formatarPeso(kgComprado) + " kg");
     linhaResumo("Peso médio por animal (entrada):", pesoMedioCompra.toFixed(2).replace(".", ",") + " kg" + (animaisSemPeso ? ` (${animaisSemPeso} sem peso)` : ""));
     linhaResumo("1ª entrada deste ciclo:", primeiraCompraISO ? primeiraCompraISO.split("-").reverse().join("/") : "—");
@@ -2319,7 +2340,7 @@ function abrirRelatorioLote(nomeLote) {
 
     document.getElementById("relLoteCorpo").innerHTML = `
         <div class="relLoteKpis">
-            ${kpi("boi", "Animais atuais", r.headcount, `${r.comprados} comprados · ${r.vendidos} vendidos`, "relLoteKpiAnimais")}
+            ${kpi("boi", "Animais atuais", r.headcount, `${r.comprados} comprados · ${r.vendidos} vendidos${r.baixados ? ` · ${r.baixados} baixa${r.baixados === 1 ? "" : "s"}` : ""}`, "relLoteKpiAnimais")}
             ${kpi("investimento", "Investimento total", rs(r.gastoTotal), "compra + insumos/despesas", "relLoteKpiInvest")}
             ${kpi("receita", "Receita de vendas", rs(r.receitaVenda), "até agora", "relLoteKpiReceita")}
             ${kpi(lucro ? "lucro" : "ampulheta", lucro ? "Lucro já garantido" : "Custo restante", rs(Math.abs(r.custoRestante)),
@@ -2332,6 +2353,7 @@ function abrirRelatorioLote(nomeLote) {
                 ${linha("Animais atuais", r.headcount)}
                 ${linha("Total comprado neste ciclo", r.comprados)}
                 ${linha("Total vendido neste ciclo", r.vendidos)}
+                ${r.baixados ? linha("Baixas (morte/sumiu/doação)", r.baixados + " · perda " + rs(r.valorPerdas)) : ""}
                 ${linha("Peso total comprado", formatarPeso(r.kgComprado) + " kg")}
                 ${linha("Peso médio por animal (entrada)", r.pesoMedioCompra.toFixed(2).replace(".", ",") + " kg")}
                 ${linha("1ª entrada deste ciclo", r.primeiraCompraISO ? r.primeiraCompraISO.split("-").reverse().join("/") : "—")}
@@ -2583,7 +2605,7 @@ function agregarCustoLotesFinanceiro(dataISOLimite) {
             origem.comprados -= t.quantidade;
             origem.custoCompra -= t.valorTotal;
         }
-        if (dentro(t.loteDestino, t.data)) {
+        if (t.loteDestino && dentro(t.loteDestino, t.data)) {
             let destino = grupoDoLote(t.loteDestino);
             destino.comprados += t.quantidade;
             destino.custoCompra += t.valorTotal;
@@ -2792,7 +2814,7 @@ function montarCustoMedioPorCiclo() {
     });
     transferenciasLotesCacheAdmin.forEach(t => {
         let o = ordem(t.data); if (!o) return;
-        ev(t.loteDestino).push({ o, delta: Number(t.quantidade) || 0 });
+        if (t.loteDestino) ev(t.loteDestino).push({ o, delta: Number(t.quantidade) || 0 });
         ev(t.loteOrigem).push({ o, delta: -(Number(t.quantidade) || 0) });
     });
     Object.keys(eventos).forEach(lote => {
@@ -2824,8 +2846,8 @@ function montarCustoMedioPorCiclo() {
         g.comprados += d.totalAnimais; g.custo += d.totalRS;
     });
     transferenciasLotesCacheAdmin.forEach(t => {
-        let destino = grupo(t.loteDestino, t.data), origem = grupo(t.loteOrigem, t.data);
-        destino.comprados += Number(t.quantidade) || 0; destino.custo += Number(t.valorTotal) || 0;
+        let origem = grupo(t.loteOrigem, t.data);
+        if (t.loteDestino) { let destino = grupo(t.loteDestino, t.data); destino.comprados += Number(t.quantidade) || 0; destino.custo += Number(t.valorTotal) || 0; }
         origem.comprados -= Number(t.quantidade) || 0; origem.custo -= Number(t.valorTotal) || 0;
     });
     // insumos do almoxarifado NÃO entram aqui (regra do Herlon, 2026-10-31):
@@ -6966,4 +6988,174 @@ function abrirModalAvisos() {
 function fecharModalAvisos() {
     let modal = document.getElementById("modalAvisos");
     if (modal) modal.style.display = "none";
+}
+
+// ========================================
+// BAIXA DE ANIMAIS (morte, sumiu, doação)
+// ========================================
+// Grava como uma "transferência" sem destino e sem custo (tipo "baixa"): o
+// animal sai da contagem e o custo dele FICA no lote, repartido entre os que
+// sobraram -- o custo médio deles sobe sozinho, em todo cálculo que já existe
+// (Custo por Lote, relatório do lote, Resultado Mensal, saldo). O valor da
+// perda (custo médio × animais, ou peso × custo médio por kg) é gravado só
+// pra mostrar quanto aquilo representou.
+const MOTIVOS_BAIXA_TEXTO = { morte: "Morte", sumiu: "Sumiu", doacao: "Doação", outro: "Outro" };
+let baixaLoteAtual = null;
+
+function htmlEventoBaixa(t, dia, hora, destaque) {
+    let esc = escaparHtmlPesagem, I = ICONES_LOTES;
+    let motivo = MOTIVOS_BAIXA_TEXTO[t.motivo] || "Baixa";
+    let modo = t.modoValor === "peso" ? "peso × custo/kg" : "custo médio";
+    return `
+        <div class="ltEvento ltEventoBaixa">
+            <div class="ltEventoData"><b>${esc(dia)}</b><small>${esc((hora || "").trim().slice(0, 5))}</small></div>
+            <div class="ltEventoMarcador" aria-hidden="true"></div>
+            <div class="ltEventoCorpo">
+                <div class="ltEventoRota">
+                    <span class="ltLote${destaque(t.loteOrigem)}">${esc(t.loteOrigem)}</span>
+                    <span class="ltSeloBaixa">${I.baixa}Baixa: ${esc(motivo)}</span>
+                </div>
+                <div class="ltEventoInfo">
+                    <span class="ltSelo">${t.quantidade} ${t.quantidade === 1 ? "animal" : "animais"}</span>
+                    ${t.kgTotal ? `<span class="ltSelo ltSeloPesada">${I.balanca}${formatarPeso(t.kgTotal)} kg</span>` : ""}
+                    <span class="ltEventoValor ltEventoPerda">perda R$ ${formatarMoeda(t.valorPerda || 0)}</span>
+                    <small class="ltEventoModo" title="O custo desses animais ficou no lote, dividido entre os que sobraram">${modo} · custo ficou no lote</small>
+                </div>
+                ${t.obs ? `<div class="ltEventoObs">${esc(t.obs)}</div>` : ""}
+            </div>
+            <button class="ltBtnDesfazer" onclick='excluirTransferenciaLote(${jsonAtributo(t.id)})' title="Desfazer: os animais voltam a contar no lote">${I.desfazer}<span>Desfazer</span></button>
+        </div>`;
+}
+
+function dataLocalInputAgora() {
+    let d = new Date();
+    let p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function abrirModalBaixaLote(nome) {
+    await carregarCachesFinanceirasDashboard();
+    await carregarTransferenciasLotesAdmin();
+    let r = calcularRelatorioLote(nome);
+    baixaLoteAtual = { nome, r };
+    novaChaveIdempotencia("modalBaixaLote");
+    document.getElementById("bxLoteNome").innerText = nome;
+    document.getElementById("bxQtd").value = "1";
+    document.getElementById("bxPeso").value = "";
+    document.getElementById("bxObs").value = "";
+    document.getElementById("bxData").value = dataLocalInputAgora();
+    document.querySelector('input[name="bxModo"][value="custoMedio"]').checked = true;
+    let erro = document.getElementById("bxErro"); erro.style.display = "none"; erro.innerText = "";
+    escolherMotivoBaixa("morte");
+
+    let rs = v => "R$ " + formatarMoeda(v);
+    let pesoMedio = r.headcount > 0 && r.kgAtual > 0 ? r.kgAtual / r.headcount : 0;
+    document.getElementById("bxSituacao").innerHTML = `
+        <div><span>Animais no lote</span><b>${r.headcount}</b></div>
+        <div><span>Custo médio / animal</span><b>${r.headcount > 0 && r.custoRestante > 0 ? rs(r.custoMedioAnimalRestante) : "—"}</b></div>
+        <div><span>Custo médio / kg</span><b>${r.kgAtual > 0 && r.custoRestante > 0 ? rs(r.custoPorKg) : "—"}</b></div>
+        <div><span>Peso médio</span><b>${pesoMedio > 0 ? formatarPeso(Math.round(pesoMedio * 10) / 10) + " kg" : "—"}</b></div>`;
+    document.getElementById("bxModoMedioInfo").innerText = r.custoRestante > 0 && r.headcount > 0 ? rs(r.custoMedioAnimalRestante) + " por animal" : "";
+    document.getElementById("bxModoPesoInfo").innerText = r.custoRestante > 0 && r.kgAtual > 0 ? rs(r.custoPorKg) + " por kg" : "lote sem peso registrado";
+    atualizarPreviaBaixa();
+    document.getElementById("modalBaixaLote").style.display = "flex";
+    setTimeout(() => document.getElementById("bxQtd").focus(), 50);
+}
+
+function fecharModalBaixaLote() {
+    document.getElementById("modalBaixaLote").style.display = "none";
+    baixaLoteAtual = null;
+}
+
+function escolherMotivoBaixa(motivo) {
+    document.querySelectorAll("#bxMotivos button").forEach(b => b.classList.toggle("bxMotivoAtivo", b.dataset.motivo === motivo));
+    document.getElementById("bxMotivos").dataset.motivo = motivo;
+    document.getElementById("bxObsDica").innerText = motivo === "outro" ? "(obrigatória: escreva o motivo)" : "(opcional)";
+}
+
+// conta da baixa -- usada na prévia e no envio (mesmos números nos dois)
+function calcularBaixaLote() {
+    if (!baixaLoteAtual) return null;
+    let r = baixaLoteAtual.r;
+    let qtdTxt = document.getElementById("bxQtd").value.trim();
+    let qtd = /^\d+$/.test(qtdTxt) ? Number(qtdTxt) : NaN;
+    let modo = document.querySelector('input[name="bxModo"]:checked').value;
+    document.getElementById("bxPesoBloco").style.display = modo === "peso" ? "" : "none";
+    let restante = Math.max(Math.round(r.custoRestante * 100) / 100, 0); // lote que já se pagou: não tem custo pra perder
+    let pesoMedio = r.headcount > 0 && r.kgAtual > 0 ? r.kgAtual / r.headcount : 0;
+    let kg = 0, perda = 0;
+    if (modo === "peso") {
+        kg = lerValorBR(document.getElementById("bxPeso").value);
+        if (!(kg > 0)) kg = 0;
+        perda = r.kgAtual > 0 ? restante * kg / r.kgAtual : 0;
+    } else {
+        kg = Number.isFinite(qtd) ? pesoMedio * qtd : 0;
+        perda = r.headcount > 0 && Number.isFinite(qtd) ? restante * qtd / r.headcount : 0;
+    }
+    perda = Math.min(Math.round(perda * 100) / 100, restante);
+    let ficam = Number.isFinite(qtd) ? r.headcount - qtd : r.headcount;
+    return { r, qtd, modo, kg: Math.round(kg * 100) / 100, perda, restante, ficam };
+}
+
+function atualizarPreviaBaixa() {
+    let c = calcularBaixaLote();
+    let el = document.getElementById("bxPrevia");
+    if (!c || !el) return;
+    let rs = v => "R$ " + formatarMoeda(v);
+    if (!Number.isFinite(c.qtd) || c.qtd <= 0) { el.innerHTML = `<p class="bxPreviaAviso">Informe quantos animais.</p>`; return; }
+    if (c.qtd > c.r.headcount) { el.innerHTML = `<p class="bxPreviaAviso">O lote só tem ${Math.max(c.r.headcount, 0)} animal(is).</p>`; return; }
+    if (c.modo === "peso" && !(c.kg > 0)) { el.innerHTML = `<p class="bxPreviaAviso">Informe o peso dos animais.</p>`; return; }
+    if (c.modo === "peso" && !(c.r.kgAtual > 0)) { el.innerHTML = `<p class="bxPreviaAviso">Este lote não tem peso registrado. Use o custo médio por animal.</p>`; return; }
+    let antes = c.r.headcount > 0 ? c.restante / c.r.headcount : 0;
+    let depois = c.ficam > 0 ? c.restante / c.ficam : 0;
+    let linhas = `<div class="bxPreviaTotal"><span>Valor da perda</span><b>${rs(c.perda)}</b></div>`;
+    if (c.restante <= 0) {
+        linhas += `<p>As vendas já pagaram este lote, então a baixa não aumenta o custo de ninguém. Só diminui a contagem.</p>`;
+    } else if (c.ficam > 0) {
+        linhas += `<p>Esse valor fica no lote e é dividido entre os <b>${c.ficam}</b> que ficam: o custo médio passa de <b>${rs(antes)}</b> para <b>${rs(depois)}</b> por animal.</p>`;
+    } else {
+        linhas += `<p>Não sobra nenhum animal no lote: o custo que faltava recuperar vira prejuízo do lote.</p>`;
+    }
+    el.innerHTML = linhas;
+}
+
+async function confirmarBaixaLote() {
+    let erroEl = document.getElementById("bxErro");
+    let mostrarErro = m => { erroEl.innerText = m; erroEl.style.display = "block"; };
+    erroEl.style.display = "none";
+    let c = calcularBaixaLote();
+    if (!c) return;
+    let motivo = document.getElementById("bxMotivos").dataset.motivo;
+    let obs = document.getElementById("bxObs").value.trim();
+    if (!Number.isFinite(c.qtd) || c.qtd <= 0) return mostrarErro("Informe quantos animais.");
+    if (c.qtd > c.r.headcount) return mostrarErro(`O lote só tem ${Math.max(c.r.headcount, 0)} animal(is).`);
+    if (c.modo === "peso" && !(c.kg > 0)) return mostrarErro("Informe o peso dos animais.");
+    if (c.modo === "peso" && !(c.r.kgAtual > 0)) return mostrarErro("Este lote não tem peso registrado. Use o custo médio por animal.");
+    if (motivo === "outro" && !obs) return mostrarErro("Escreva o motivo na observação.");
+    let dataInput = document.getElementById("bxData").value;
+    let dataObj = dataInput ? new Date(dataInput) : new Date();
+    if (isNaN(dataObj)) dataObj = new Date();
+    let botao = document.getElementById("bxConfirmar");
+    botao.disabled = true;
+    try {
+        let resp = await fetch(`${API_URL}/api/baixas-lotes`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + obterToken() },
+            body: JSON.stringify({
+                id: obterChaveIdempotencia("modalBaixaLote"), lote: baixaLoteAtual.nome, quantidade: c.qtd, motivo,
+                modoValor: c.modo, kgTotal: c.kg, valorPerda: c.perda, data: dataObj.toLocaleString("pt-BR"), obs
+            })
+        });
+        let dados = await resp.json().catch(() => ({}));
+        if (!resp.ok) return mostrarErro(dados.erro || `Erro ao dar baixa (HTTP ${resp.status}).`);
+        fecharModalBaixaLote();
+        await carregarTransferenciasLotesAdmin();
+        carregarLotes();
+        mostrarHistoricoTransferencias();
+        if (document.getElementById("telaCustoLote") && document.getElementById("telaCustoLote").classList.contains("ativa")) mostrarCustoPorLote();
+    } catch (e) {
+        mostrarErro("Erro de conexão: " + e.message);
+    } finally {
+        botao.disabled = false;
+    }
 }
