@@ -2425,6 +2425,17 @@ textarea {
 .modalFreteBox input { margin: 4px 0; }
 .freteDivisao { margin: 10px 0 4px; font-size: 14px; line-height: 1.6; }
 .freteNota { font-size: 12.5px; opacity: 0.75; margin: 6px 0 10px; }
+.freteNota i { display: block; margin-top: 4px; font-style: normal; }
+.freteSeg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 2px; }
+.freteSeg button { margin: 0; padding: 10px 6px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; border: 1.5px solid #cfd6e2; background: #f5f7fb; color: #374151; box-shadow: none; }
+.freteSeg button.freteSegAtivo { border-color: #1e8e3e; background: #e8f6ec; color: #14692c; }
+.freteCheck { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 2px; padding: 10px 12px; border-radius: 10px; border: 1.5px solid #cfd6e2; background: #f8fafc; cursor: pointer; }
+.freteCheck input[type="checkbox"] { width: 20px; height: 20px; margin: 1px 0 0; flex-shrink: 0; accent-color: #1e8e3e; }
+.freteCheck span { display: flex; flex-direction: column; gap: 1px; font-size: 14px; }
+.freteCheck small { font-size: 12px; opacity: 0.7; }
+.freteCheckDesligado { opacity: 0.45; cursor: default; }
+.modalFreteBox select { width: 100%; margin: 4px 0; padding: 10px; border-radius: 10px; font-size: 15px; }
+.modalFreteBox { max-height: 92vh; overflow-y: auto; }
 
 /* janelas de confirmação/aviso abrem por cima de outra janela (ex: a de
    Categorias pede "Passar os lançamentos...?") -- precisam ficar acima dela */

@@ -1198,7 +1198,26 @@
             <label class="freteRotulo" for="freteObs">Observação (opcional)</label>
             <input id="freteObs" maxlength="60" placeholder="Ex: caminhão do Zé">
             <div id="freteDivisao" class="freteDivisao"></div>
-            <p class="freteNota">Vai pro Fluxo de Caixa como despesa <b>paga</b>, no lote da compra.</p>
+            <div id="freteOpcoesAdmin" style="display:none">
+                <label class="freteRotulo">Já quer dar baixa (pagar)?</label>
+                <div class="freteSeg" id="fretePagamento">
+                    <button type="button" data-v="pago" onclick="escolherPagamentoFrete('pago')">Sim, já pago</button>
+                    <button type="button" data-v="depois" onclick="escolherPagamentoFrete('depois')">Não, Contas a Pagar</button>
+                </div>
+                <div id="freteVencBloco" style="display:none">
+                    <label class="freteRotulo" for="freteVencimento">Vencimento</label>
+                    <input id="freteVencimento" type="date" onchange="atualizarOpcoesFrete()">
+                </div>
+                <label class="freteCheck" id="freteProprioLinha">
+                    <input type="checkbox" id="freteProprio" onchange="atualizarOpcoesFrete()">
+                    <span><b>Frete feito com caminhão próprio</b><small>lança também a receita num caixa</small></span>
+                </label>
+                <div id="freteCaixaBloco" style="display:none">
+                    <label class="freteRotulo" for="freteCaixa">Receita vai para o caixa</label>
+                    <select id="freteCaixa" onchange="atualizarOpcoesFrete()"></select>
+                </div>
+            </div>
+            <p class="freteNota" id="freteNota">Vai pro Fluxo de Caixa como despesa <b>paga</b>, no lote da compra.</p>
             <p id="freteErro" class="loginErro" style="display:none"></p>
             <div class="botoes">
                 <button class="btn-nao" onclick="concluirFrete()">CANCELAR</button>

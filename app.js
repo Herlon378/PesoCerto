@@ -1447,8 +1447,84 @@ function finalizarPesagem(){
 // Fica numa fila no aparelho e sobe na sincronização (funciona offline).
 let compraFreteAtual = null;
 
+// opções do administrador: pagar agora ou mandar pra Contas a Pagar, e
+// receita no caixa do caminhão (frete feito com caminhão próprio). Lista de
+// caixas guardada no aparelho pra funcionar sem internet.
+let pagamentoFrete = "pago";
+
+function freteEhAdmin(){
+    return typeof obterPapelLogado === "function" && obterPapelLogado() === "admin";
+}
+
+function hojeISOLocal(){
+    let d = new Date(), p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function preencherCaixasFrete(lista){
+    let sel = document.getElementById("freteCaixa");
+    if(!sel) return;
+    let atual = sel.value;
+    let ativos = (lista || []).filter(c => c && c.ativo !== false).map(c => c.nome);
+    sel.innerHTML = ativos.map(n => `<option value="${escaparHtmlPesagem(n)}">${escaparHtmlPesagem(n)}</option>`).join("")
+        + `<option value="">Caixa geral (sem sub-caixa)</option>`;
+    let preferido = ativos.includes(atual) ? atual : (ativos.find(n => /caminh/i.test(n)) || ativos[0] || "");
+    sel.value = preferido;
+}
+
+async function carregarCaixasFrete(){
+    let cache = [];
+    try{ cache = JSON.parse(localStorage.getItem("subCaixasCache") || "[]"); }catch(e){}
+    preencherCaixasFrete(cache);
+    try{
+        let resp = await fetch(`${API_URL}/api/sub-caixas`, { headers: { "Authorization": "Bearer " + obterToken() } });
+        if(!resp.ok) return;
+        let lista = await resp.json();
+        localStorage.setItem("subCaixasCache", JSON.stringify(lista));
+        preencherCaixasFrete(lista);
+        atualizarOpcoesFrete();
+    }catch(e){ /* sem internet: fica a lista guardada */ }
+}
+
+function escolherPagamentoFrete(v){
+    pagamentoFrete = v === "depois" ? "depois" : "pago";
+    atualizarOpcoesFrete();
+}
+
+function atualizarOpcoesFrete(){
+    let admin = freteEhAdmin();
+    let nota = document.getElementById("freteNota");
+    document.getElementById("freteOpcoesAdmin").style.display = admin ? "" : "none";
+    if(!admin){ nota.innerHTML = "Vai pro Fluxo de Caixa como despesa <b>paga</b>, no lote da compra."; return; }
+    document.querySelectorAll("#fretePagamento button").forEach(b => b.classList.toggle("freteSegAtivo", b.dataset.v === pagamentoFrete));
+    let depois = pagamentoFrete === "depois";
+    document.getElementById("freteVencBloco").style.display = depois ? "" : "none";
+    let proprio = document.getElementById("freteProprio");
+    proprio.disabled = depois;
+    if(depois) proprio.checked = false;
+    document.getElementById("freteProprioLinha").classList.toggle("freteCheckDesligado", depois);
+    document.getElementById("freteCaixaBloco").style.display = proprio.checked ? "" : "none";
+    let valor = lerNumeroSimulador(document.getElementById("freteValor").value);
+    let vTxt = valor > 0 ? "R$ " + formatarMoeda(valor) : "o valor";
+    if(depois){
+        let venc = document.getElementById("freteVencimento").value;
+        let vencTxt = venc ? venc.split("-").reverse().join("/") : "a data escolhida";
+        nota.innerHTML = `Vai para <b>Contas a Pagar</b> (vence ${vencTxt}), no lote da compra. Só entra no caixa quando você der baixa. <i>Caminhão próprio: marque "Sim, já pago" pra lançar a receita junto.</i>`;
+    } else if(proprio.checked){
+        let caixa = document.getElementById("freteCaixa").value;
+        nota.innerHTML = `Despesa <b>paga</b> no lote da compra e receita de <b>${vTxt}</b> no caixa <b>${escaparHtmlPesagem(caixa || "geral")}</b>. No Caixa Geral as duas se anulam.`;
+    } else {
+        nota.innerHTML = "Vai pro Fluxo de Caixa como despesa <b>paga</b>, no lote da compra.";
+    }
+}
+
 function abrirPerguntaFrete(compra){
     compraFreteAtual = compra;
+    pagamentoFrete = "pago";
+    document.getElementById("freteProprio").checked = false;
+    document.getElementById("freteVencimento").value = hojeISOLocal();
+    if(freteEhAdmin()) carregarCaixasFrete();
+    atualizarOpcoesFrete();
     document.getElementById("freteEtapaPergunta").style.display = "";
     document.getElementById("freteEtapaValor").style.display = "none";
     document.getElementById("freteValor").value = "";
@@ -1470,6 +1546,7 @@ function formatarCampoMoedaFrete(input){
     let numero = Number(input.value.replace(/\D/g, "")) / 100;
     input.value = numero === 0 ? "" : "R$ " + formatarMoeda(numero);
     atualizarDivisaoFrete();
+    atualizarOpcoesFrete();
 }
 
 // divide em centavos pelo nº de animais; a sobra de arredondamento fica
@@ -1502,6 +1579,12 @@ function salvarFrete(){
     let erro = document.getElementById("freteErro");
     if(!(valor > 0)){ erro.innerText = "Digite o valor do frete."; erro.style.display = "block"; return; }
     let obs = document.getElementById("freteObs").value.trim();
+    let admin = freteEhAdmin();
+    let depois = admin && pagamentoFrete === "depois";
+    let vencimento = document.getElementById("freteVencimento").value;
+    if(depois && !/^\d{4}-\d{2}-\d{2}$/.test(vencimento)){ erro.innerText = "Escolha a data de vencimento."; erro.style.display = "block"; return; }
+    let comReceita = admin && !depois && document.getElementById("freteProprio").checked;
+    let caixaReceita = comReceita ? document.getElementById("freteCaixa").value : "";
     let compra = compraFreteAtual;
     let totalAnimais = compra.lotes.reduce((s, l) => s + l.animais, 0);
     let data = new Date().toLocaleString("pt-BR");
@@ -1511,10 +1594,17 @@ function salvarFrete(){
         let descricao = "Frete da compra" + (compra.vendedor ? " — " + compra.vendedor : "")
             + (compra.lotes.length > 1 ? ` (${p.animais} de ${totalAnimais} animais)` : "")
             + (obs ? " — " + obs : "");
-        fila.push({ id: crypto.randomUUID(), valor: p.valor, loteNome: p.lote || null, descricao, data, pesagemId: p.pesagemId });
+        let item = { id: crypto.randomUUID(), valor: p.valor, loteNome: p.lote || null, descricao, data, pesagemId: p.pesagemId };
+        if(depois){ item.pago = false; item.vencimento = vencimento; }
+        if(comReceita) item.receita = { id: crypto.randomUUID(), subCaixa: caixaReceita || null };
+        fila.push(item);
     });
     localStorage.setItem("despesasFretePendentes", JSON.stringify(fila));
-    concluirFrete(`Frete de R$ ${formatarMoeda(valor)} lançado como pago.`);
+    let msg = depois
+        ? `Frete de R$ ${formatarMoeda(valor)} lançado em Contas a Pagar (vence ${vencimento.split("-").reverse().join("/")}).`
+        : `Frete de R$ ${formatarMoeda(valor)} lançado como pago.`
+            + (comReceita ? `\nReceita de R$ ${formatarMoeda(valor)} lançada no caixa ${caixaReceita || "geral"}.` : "");
+    concluirFrete(msg);
 }
 
 function concluirFrete(mensagemExtra){
@@ -3696,7 +3786,7 @@ function limparDadosVisiveis(){
 // guardado de qual fazenda são os dados locais (pesagens, rascunho, caches)
 // -- se alguém entrar com o login de OUTRA fazenda neste aparelho, esses
 // dados são apagados antes, senão sincronizariam na fazenda errada.
-const CHAVES_DADOS_FAZENDA = ["pesagens", "pesagemAtual", "transferenciasPendentes", "despesasFretePendentes", "exclusoesPendentes", "estoqueSaidas", "nascimentos", "vacasMatriz", "lotesCache", "produtosCache", "pastosCache", "conferencias", "conferenciaAtual", "conferenciasExclusoes"];
+const CHAVES_DADOS_FAZENDA = ["subCaixasCache", "pesagens", "pesagemAtual", "transferenciasPendentes", "despesasFretePendentes", "exclusoesPendentes", "estoqueSaidas", "nascimentos", "vacasMatriz", "lotesCache", "produtosCache", "pastosCache", "conferencias", "conferenciaAtual", "conferenciasExclusoes"];
 
 // "<schema>:<aleatório>"; token sem ":" é de antes do multi-fazenda, e todos
 // eram da fazenda original
