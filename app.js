@@ -2844,8 +2844,10 @@ function montarPdfRelatorio(r, pagamento){
         let alturaCab = multiplos ? 5.2 : 6.2;
         let cabecalhoTabela = () => {
             [0, meio + 4].forEach(dx => {
-                cor(ESCURO, "fill"); pdf.rect(L + dx, y, meio, alturaCab, "F");
-                fonte(6.8, true); cor([255, 255, 255]);
+                // cabeçalho só com linhas (sem faixa preta: gastava tinta demais)
+                cor(ESCURO, "draw"); pdf.setLineWidth(0.4);
+                pdf.line(L + dx, y, L + dx + meio, y); pdf.line(L + dx, y + alturaCab, L + dx + meio, y + alturaCab);
+                fonte(6.8, true); cor(ESCURO);
                 let x = L + dx;
                 colunas.forEach(([t, w, al]) => { pdf.text(t, al === "c" ? x + w / 2 : x + 1.5, y + alturaCab - 1.9, al === "c" ? { align: "center" } : undefined); x += w; });
             });
@@ -2907,10 +2909,10 @@ function montarPdfRelatorio(r, pagamento){
         if(g.notaArroba){ fonte(8, false); cor(CINZA); pdf.text(g.notaArroba, L, y + 2); y += 6; }
         garantir(14);
         y += 2;
-        cor(ESCURO, "fill"); pdf.roundedRect(L, y, W, 11, 2, 2, "F");
-        fonte(9, false); cor([203, 213, 225]);
+        cor(ESCURO, "draw"); pdf.setLineWidth(0.6); pdf.roundedRect(L, y, W, 11, 2, 2, "S");
+        fonte(9, false); cor(CINZA);
         pdf.text(`${animaisGeral} animais · ${formatarPeso(kgGeral)} kg`, L + 4, y + 7);
-        fonte(12, true); cor([255, 255, 255]);
+        fonte(12, true); cor(ESCURO);
         pdf.text("TOTAL GERAL A PAGAR: R$ " + formatarMoeda(totalGeral), R - 4, y + 7.3, { align: "right" });
         y += 15;
     }
