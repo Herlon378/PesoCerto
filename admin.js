@@ -4731,7 +4731,7 @@ function mostrarContasPagar() {
             <tr>
                 <td>${l.conta.dataCompra ? l.conta.dataCompra.split(",")[0] : "—"}</td>
                 <td>${l.parcela.dataVencimento ? l.parcela.dataVencimento.split(",")[0] : "—"}</td>
-                <td>${escaparHtmlPesagem(l.conta.descricao)}${l.conta.categoria ? `<small class="cpCategoria">${escaparHtmlPesagem(l.conta.categoria)}</small>` : ""}</td>
+                <td>${escaparHtmlPesagem(l.conta.descricao)}${l.conta.categoria ? `<small class="cpCategoria">${escaparHtmlPesagem(l.conta.categoria)}</small>` : ""}${l.conta.receitaAtiva ? `<small class="cpReceitaJunto">Caminhão próprio: na baixa entra a receita no caixa ${escaparHtmlPesagem(l.conta.receitaSubCaixa || "geral")}</small>` : ""}</td>
                 <td>${l.parcela.numero}/${l.conta.numeroParcelas}</td>
                 <td>R$ ${formatarMoeda(l.parcela.valor)}</td>
                 <td style="color:${l.status.cor}">${l.status.texto}${l.parcela.paga && (l.parcela.formaPagamento || l.parcela.juros || l.parcela.desconto) ? `<small class="cpDetalhePagamento">${[l.parcela.formaPagamento ? escaparHtmlPesagem(l.parcela.formaPagamento) : "", l.parcela.juros ? "juros R$ " + formatarMoeda(l.parcela.juros) : "", l.parcela.desconto ? "desconto R$ " + formatarMoeda(l.parcela.desconto) : ""].filter(Boolean).join(" · ")}</small>` : ""}</td>
@@ -4913,7 +4913,8 @@ function abrirModalPagarParcela(parcelaId) {
     let diasAtraso = vencISO ? Math.floor((new Date(cpDataLocalISO(new Date()) + "T12:00:00") - new Date(vencISO + "T12:00:00")) / 86400000) : 0;
     document.getElementById("pagarParcelaInfo").innerHTML =
         `<b>${escaparHtmlPesagem(achado.conta.descricao)}</b> — parcela ${achado.parcela.numero}/${achado.conta.numeroParcelas} · vence ${venc}`
-        + (diasAtraso > 0 ? ` <span class="ppAtraso">vencida há ${diasAtraso} ${diasAtraso === 1 ? "dia" : "dias"}</span>` : "");
+        + (diasAtraso > 0 ? ` <span class="ppAtraso">vencida há ${diasAtraso} ${diasAtraso === 1 ? "dia" : "dias"}</span>` : "")
+        + (achado.conta.receitaAtiva ? `<br><span class="cpReceitaJunto">Caminhão próprio: o valor pago entra junto como receita no caixa ${escaparHtmlPesagem(achado.conta.receitaSubCaixa || "geral")}.</span>` : "");
     parcelaEmPagamentoValor = Number(achado.parcela.valor) || 0;
     document.getElementById("ppValorParcela").innerText = "R$ " + formatarMoeda(parcelaEmPagamentoValor);
     document.getElementById("ppJurosInput").value = "";

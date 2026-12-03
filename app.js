@@ -1534,16 +1534,15 @@ function atualizarOpcoesFrete(){
     let depois = pagamentoFrete === "depois";
     document.getElementById("freteVencBloco").style.display = depois ? "" : "none";
     let proprio = document.getElementById("freteProprio");
-    proprio.disabled = depois;
-    if(depois) proprio.checked = false;
-    document.getElementById("freteProprioLinha").classList.toggle("freteCheckDesligado", depois);
     document.getElementById("freteCaixaBloco").style.display = proprio.checked ? "" : "none";
     let valor = lerNumeroSimulador(document.getElementById("freteValor").value);
     let vTxt = valor > 0 ? "R$ " + formatarMoeda(valor) : "o valor";
     if(depois){
         let venc = document.getElementById("freteVencimento").value;
         let vencTxt = venc ? venc.split("-").reverse().join("/") : "a data escolhida";
-        nota.innerHTML = `Vai para <b>Contas a Pagar</b> (vence ${vencTxt}), no lote da compra. Só entra no caixa quando você der baixa. <i>Caminhão próprio: marque "Sim, já pago" pra lançar a receita junto.</i>`;
+        let caixaDep = document.getElementById("freteCaixa").value;
+        nota.innerHTML = `Vai para <b>Contas a Pagar</b> (vence ${vencTxt}), no lote da compra. Só entra no caixa quando você der baixa.`
+            + (proprio.checked ? ` <i>Na baixa entram juntas a despesa e a receita de ${vTxt} no caixa <b>${escaparHtmlPesagem(caixaDep || "geral")}</b>.</i>` : "");
     } else if(proprio.checked){
         let caixa = document.getElementById("freteCaixa").value;
         nota.innerHTML = `Despesa <b>paga</b> no lote da compra e receita de <b>${vTxt}</b> no caixa <b>${escaparHtmlPesagem(caixa || "geral")}</b>. No Caixa Geral as duas se anulam.`;
@@ -1617,7 +1616,7 @@ function salvarFrete(){
     let depois = admin && pagamentoFrete === "depois";
     let vencimento = document.getElementById("freteVencimento").value;
     if(depois && !/^\d{4}-\d{2}-\d{2}$/.test(vencimento)){ erro.innerText = "Escolha a data de vencimento."; erro.style.display = "block"; return; }
-    let comReceita = admin && !depois && document.getElementById("freteProprio").checked;
+    let comReceita = admin && document.getElementById("freteProprio").checked;
     let caixaReceita = comReceita ? document.getElementById("freteCaixa").value : "";
     let compra = compraFreteAtual;
     let totalAnimais = compra.lotes.reduce((s, l) => s + l.animais, 0);
@@ -1636,6 +1635,7 @@ function salvarFrete(){
     localStorage.setItem("despesasFretePendentes", JSON.stringify(fila));
     let msg = depois
         ? `Frete de R$ ${formatarMoeda(valor)} lançado em Contas a Pagar (vence ${vencimento.split("-").reverse().join("/")}).`
+            + (comReceita ? `\nNa baixa, a receita entra junto no caixa ${caixaReceita || "geral"}.` : "")
         : `Frete de R$ ${formatarMoeda(valor)} lançado como pago.`
             + (comReceita ? `\nReceita de R$ ${formatarMoeda(valor)} lançada no caixa ${caixaReceita || "geral"}.` : "");
     concluirFrete(msg);
