@@ -3,7 +3,7 @@
 // ========================================
 // VERSAO_PESOCERTO acompanha o número do cache do service-worker.js
 // (pesagem-gado-vNNN) -- os dois sobem juntos a cada publicação.
-const VERSAO_PESOCERTO = "225";
+const VERSAO_PESOCERTO = "226";
 const CREDITO_PESOCERTO = "Software desenvolvido por Herlon Reis · Telefone (69) 99326-0065";
 
 // rodapé de TODA folha impressa (Ctrl+P): versão | crédito | página N/T.

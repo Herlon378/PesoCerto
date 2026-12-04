@@ -365,9 +365,15 @@
     function totalDosRegistros(registros) {
         return (registros || []).reduce((s, r) => s + (typeof calcularDadosCompletos === "function" ? calcularDadosCompletos(r).totalRS : 0), 0);
     }
-    async function montarPagamento(cliente, conta, registros) {
+    // data local (não UTC) no formato do campo de data: AAAA-MM-DD
+    function hojeISOLocal() {
+        let d = new Date(), p = n => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+    let dataBR = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.split("-").reverse().join("/") : "";
+    async function montarPagamento(cliente, conta, registros, vencimento) {
         let valor = Math.round(totalDosRegistros(registros) * 100) / 100;
-        let pag = { cliente, conta, valor, copiaECola: null, qr: null };
+        let pag = { cliente, conta, valor, copiaECola: null, qr: null, vencimento: dataBR(vencimento) ? vencimento : null };
         if (conta.pixChave) {
             let r = registros[0] || {};
             pag.copiaECola = montarPixCopiaECola({ chave: conta.pixChave, nome: conta.titular || cliente.nome, cidade: cliente.cidade, valor, descricao: r.numero ? "Pesagem " + r.numero : "" });
@@ -399,6 +405,8 @@
             document.body.appendChild(modal);
             let clienteAtual = achado && (achado.contas || []).length ? achado : null;
             let contaId = null;
+            // vencimento que sai na folha (começa em hoje; no "Pagar" não aparece)
+            let vencimento = hojeISOLocal();
             let terminar = res => { modal.remove(); resolver(res); };
             function topo(titulo, sub) {
                 return `<div class="cliModalTopo"><span class="cliIcone">${SVG.banco}</span><div><b>${titulo}</b><small>${sub}</small></div>
@@ -434,9 +442,12 @@
                 modal.innerHTML = `<div class="cliModalCaixa">${topo("Conta para recebimento", esc(clienteAtual.nome))}
                     <div class="cliEscolhas">${contas.map(c => `<button type="button" class="cliConta${c.id === contaId ? " cliContaAtiva" : ""}" data-conta="${c.id}" aria-pressed="${c.id === contaId}">
                         <span class="cliRadio"></span><span class="cliContaTextos">${linhasConta(c)}</span></button>`).join("")}</div>
+                    ${direto ? "" : `<label class="cliVencimento"><span>Data de vencimento</span><input type="date" id="cliVencimento" value="${esc(vencimento)}"></label>`}
                     <div class="cliValorTotal"><span>Valor a pagar</span><b>R$ ${moeda(valor)}</b></div>
                     <div class="cliAcoes"><button type="button" class="cliBotaoSec" data-acao="trocarCliente">Outro cliente</button>
                     <button type="button" class="cliBotaoPri" data-acao="confirmar">${direto ? "Pagar nesta conta" : "Usar esta conta"}</button></div></div>`;
+                let campoVenc = modal.querySelector("#cliVencimento");
+                if (campoVenc) campoVenc.oninput = campoVenc.onchange = () => { vencimento = campoVenc.value; };
             }
             modal.addEventListener("click", async e => {
                 let b = e.target.closest("[data-acao], [data-cliente], [data-conta]");
@@ -452,7 +463,7 @@
                 else if (acao === "confirmar") {
                     b.disabled = true;
                     let conta = clienteAtual.contas.find(c => c.id === contaId);
-                    terminar(await montarPagamento(clienteAtual, conta, registros));
+                    terminar(await montarPagamento(clienteAtual, conta, registros, direto ? null : vencimento));
                 }
             });
             if (direto) clienteAtual ? passoConta() : passoCliente("");
@@ -581,7 +592,7 @@
         return `<section class="folhaPagamento">
             <div class="folhaPagamentoCorpo">
                 <div class="folhaPagamentoTexto">
-                    <div class="folhaPagamentoTopo"><h2>Dados para pagamento</h2><div class="folhaPagamentoValor"><span>Valor a pagar</span> <b>R$ ${moeda(p.valor)}</b></div></div>
+                    <div class="folhaPagamentoTopo"><h2>Dados para pagamento</h2><div class="folhaPagamentoValor">${p.vencimento ? `<span>Vencimento</span> <b class="folhaPagamentoVenc">${dataBR(p.vencimento)}</b><i aria-hidden="true">·</i>` : ""}<span>Valor a pagar</span> <b>R$ ${moeda(p.valor)}</b></div></div>
                     ${linhas}
                     ${p.copiaECola ? `<div class="folhaPixCopia"><span>PIX copia e cola:</span> <code>${esc(p.copiaECola)}</code></div>` : ""}
                 </div>${qr}
@@ -593,6 +604,7 @@
         let l = ["", "━━━━━━━━━━━━━━━", "💳 *DADOS PARA PAGAMENTO*"];
         linhasDadosPagamento(p).forEach(([r, v]) => l.push(`*${r}:* ${v}`));
         l.push(`*Valor a pagar:* R$ ${moeda(p.valor)}`);
+        if (p.vencimento) l.push(`*Vencimento:* ${dataBR(p.vencimento)}`);
         if (p.copiaECola) { l.push("", "*PIX copia e cola:*", p.copiaECola); }
         return l;
     };
@@ -623,6 +635,16 @@
         let wValor = pdf.getTextWidth(valorTxt);
         pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(107, 114, 128);
         pdf.text("Valor a pagar ", xValor - wValor - 1, y + 5, { align: "right" });
+        if (p.vencimento) {
+            let xV = xValor - wValor - 1 - pdf.getTextWidth("Valor a pagar ") - 5;
+            pdf.setTextColor(156, 163, 175); pdf.text("·", xV + 2, y + 5);
+            let venc = dataBR(p.vencimento);
+            pdf.setFont("helvetica", "bold"); pdf.setFontSize(9.5); pdf.setTextColor(29, 36, 51);
+            pdf.text(venc, xV - 1, y + 5, { align: "right" });
+            let wVenc = pdf.getTextWidth(venc);
+            pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(107, 114, 128);
+            pdf.text("Vencimento ", xV - 2 - wVenc, y + 5, { align: "right" });
+        }
         linhas.forEach((l, i) => {
             let x = x0, yy = y + 6.5 + (i + 1) * alturaLinha - 1;
             l.forEach(([rotulo, valor], k) => {
@@ -1044,6 +1066,10 @@
         .folhaPagamentoTopo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 3px; }
         #folhaRelatorio .folhaPagamento h2, .folhaPagamento h2 { margin: 0; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #2b5aa3 !important; }
         .folhaPagamentoValor { white-space: nowrap; }
+        .folhaPagamentoValor i { font-style: normal; color: #9ca3af !important; margin: 0 7px; }
+        .folhaPagamentoValor b.folhaPagamentoVenc { font-size: 13px; color: #1d2433 !important; }
+        .cliVencimento { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+        .cliVencimento input { width: auto; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 15px; }
         .folhaPagamentoValor span { font-size: 11px; color: #6b7280 !important; }
         .folhaPagamentoValor b { font-size: 15px; color: #166534 !important; }
         .folhaPagamentoTexto p { margin: 1px 0; font-size: 12px; line-height: 1.45; }
