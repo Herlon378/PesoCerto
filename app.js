@@ -3,7 +3,7 @@
 // ========================================
 // VERSAO_PESOCERTO acompanha o número do cache do service-worker.js
 // (pesagem-gado-vNNN) -- os dois sobem juntos a cada publicação.
-const VERSAO_PESOCERTO = "226";
+const VERSAO_PESOCERTO = "227";
 const CREDITO_PESOCERTO = "Software desenvolvido por Herlon Reis · Telefone (69) 99326-0065";
 
 // rodapé de TODA folha impressa (Ctrl+P): versão | crédito | página N/T.
@@ -1592,6 +1592,7 @@ function abrirPerguntaFrete(compra){
     pagamentoFrete = "pago";
     document.getElementById("freteProprio").checked = false;
     document.getElementById("freteVencimento").value = hojeISOLocal();
+    document.getElementById("compraVencimento").value = hojeISOLocal();
     if(freteEhAdmin()) carregarCaixasFrete();
     atualizarOpcoesFrete();
     document.getElementById("freteEtapaPergunta").style.display = "";
@@ -1603,7 +1604,34 @@ function abrirPerguntaFrete(compra){
     document.getElementById("modalFrete").style.display = "flex";
 }
 
+// vencimento do pagamento da compra (pergunta junto com a do frete): vai
+// numa fila própria (vencimentosPendentes) e sobe depois das pesagens --
+// nunca mexe no registro da pesagem no aparelho (a sincronização em
+// andamento podia sobrescrever). O relatório já lê da fila enquanto não sobe.
+function registrarVencimentoCompra(compra){
+    let venc = (document.getElementById("compraVencimento") || {}).value || "";
+    if(!compra || !/^\d{4}-\d{2}-\d{2}$/.test(venc)) return;
+    let fila = JSON.parse(localStorage.getItem("vencimentosPendentes") || "[]");
+    compra.lotes.forEach(l => {
+        if(!l.pesagemId) return;
+        fila = fila.filter(x => x.pesagemId !== l.pesagemId);
+        fila.push({ id: crypto.randomUUID(), pesagemId: l.pesagemId, vencimento: venc });
+    });
+    localStorage.setItem("vencimentosPendentes", JSON.stringify(fila));
+}
+
+// vencimento de uma pesagem: o que já veio do servidor ou o que está na fila
+function vencimentoDaPesagem(r){
+    if(!r) return null;
+    try{
+        let pend = JSON.parse(localStorage.getItem("vencimentosPendentes") || "[]").find(x => x.pesagemId === r.id);
+        if(pend) return pend.vencimento;
+    }catch(e){}
+    return r.vencimento || null;
+}
+
 function responderFrete(teve){
+    registrarVencimentoCompra(compraFreteAtual);
     if(!teve){ concluirFrete(); return; }
     document.getElementById("freteEtapaPergunta").style.display = "none";
     document.getElementById("freteEtapaValor").style.display = "";
@@ -3662,6 +3690,8 @@ function excluirSelecionado(){
     // frete dessa compra que ainda não tinha subido (sem internet) não sobe mais
     let fretesPendentes = JSON.parse(localStorage.getItem("despesasFretePendentes") || "[]");
     localStorage.setItem("despesasFretePendentes", JSON.stringify(fretesPendentes.filter(f => !idsParaRemover.has(f.pesagemId))));
+    let vencPend = JSON.parse(localStorage.getItem("vencimentosPendentes") || "[]");
+    localStorage.setItem("vencimentosPendentes", JSON.stringify(vencPend.filter(v => !idsParaRemover.has(v.pesagemId))));
 
     mostrarRelatorios();
 }
@@ -3845,7 +3875,7 @@ function limparDadosVisiveis(){
 // guardado de qual fazenda são os dados locais (pesagens, rascunho, caches)
 // -- se alguém entrar com o login de OUTRA fazenda neste aparelho, esses
 // dados são apagados antes, senão sincronizariam na fazenda errada.
-const CHAVES_DADOS_FAZENDA = ["subCaixasCache", "pesagens", "pesagemAtual", "transferenciasPendentes", "despesasFretePendentes", "exclusoesPendentes", "estoqueSaidas", "nascimentos", "vacasMatriz", "lotesCache", "produtosCache", "pastosCache", "conferencias", "conferenciaAtual", "conferenciasExclusoes"];
+const CHAVES_DADOS_FAZENDA = ["subCaixasCache", "pesagens", "pesagemAtual", "transferenciasPendentes", "despesasFretePendentes", "vencimentosPendentes", "exclusoesPendentes", "estoqueSaidas", "nascimentos", "vacasMatriz", "lotesCache", "produtosCache", "pastosCache", "conferencias", "conferenciaAtual", "conferenciasExclusoes"];
 
 // "<schema>:<aleatório>"; token sem ":" é de antes do multi-fazenda, e todos
 // eram da fazenda original
@@ -4495,7 +4525,7 @@ function quantidadeAguardandoEnvio(){
             if(Array.isArray(lista)) total += lista.filter(item => item && !item.sincronizado && !item.avisoSaldo).length;
         }catch(e){}
     });
-    ["exclusoesPendentes", "transferenciasPendentes", "despesasFretePendentes"].forEach(chave => {
+    ["exclusoesPendentes", "transferenciasPendentes", "despesasFretePendentes", "vencimentosPendentes"].forEach(chave => {
         try{ total += (JSON.parse(localStorage.getItem(chave) || "[]") || []).length; }catch(e){}
     });
     return total;
@@ -4693,6 +4723,20 @@ async function sincronizarUmaVez(){
             }
         }
         tirarDaFila("despesasFretePendentes", fretesLidos, fretesPendentes, x => x.id);
+
+        // vencimento das compras (perguntado ao finalizar)
+        let vencPendentes = JSON.parse(localStorage.getItem("vencimentosPendentes") || "[]");
+        let vencLidos = [...vencPendentes];
+        for(let v of [...vencPendentes]){
+            let respV = await fetch(`${API_URL}/api/pesagens/vencimento`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                body: JSON.stringify({ pesagemId: v.pesagemId, vencimento: v.vencimento })
+            });
+            // 404 = a pesagem ainda não subiu: fica pra próxima
+            if(respV.ok || respV.status === 400 || respV.status === 403) vencPendentes = vencPendentes.filter(x => x.id !== v.id);
+        }
+        tirarDaFila("vencimentosPendentes", vencLidos, vencPendentes, x => x.id);
 
         let respGet = await fetch(`${API_URL}/api/pesagens`, {
             headers: { "Authorization": "Bearer " + token }

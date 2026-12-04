@@ -371,7 +371,9 @@
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
     }
     let dataBR = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.split("-").reverse().join("/") : "";
-    async function montarPagamento(cliente, conta, registros, vencimento) {
+    async function montarPagamento(cliente, conta, registros) {
+        // vencimento informado ao finalizar a compra (gravado na pesagem)
+        let vencimento = (registros || []).map(r => typeof vencimentoDaPesagem === "function" ? vencimentoDaPesagem(r) : r.vencimento).find(Boolean) || null;
         let valor = Math.round(totalDosRegistros(registros) * 100) / 100;
         let pag = { cliente, conta, valor, copiaECola: null, qr: null, vencimento: dataBR(vencimento) ? vencimento : null };
         if (conta.pixChave) {
@@ -405,8 +407,6 @@
             document.body.appendChild(modal);
             let clienteAtual = achado && (achado.contas || []).length ? achado : null;
             let contaId = null;
-            // vencimento que sai na folha (começa em hoje; no "Pagar" não aparece)
-            let vencimento = hojeISOLocal();
             let terminar = res => { modal.remove(); resolver(res); };
             function topo(titulo, sub) {
                 return `<div class="cliModalTopo"><span class="cliIcone">${SVG.banco}</span><div><b>${titulo}</b><small>${sub}</small></div>
@@ -442,12 +442,9 @@
                 modal.innerHTML = `<div class="cliModalCaixa">${topo("Conta para recebimento", esc(clienteAtual.nome))}
                     <div class="cliEscolhas">${contas.map(c => `<button type="button" class="cliConta${c.id === contaId ? " cliContaAtiva" : ""}" data-conta="${c.id}" aria-pressed="${c.id === contaId}">
                         <span class="cliRadio"></span><span class="cliContaTextos">${linhasConta(c)}</span></button>`).join("")}</div>
-                    ${direto ? "" : `<label class="cliVencimento"><span>Data de vencimento</span><input type="date" id="cliVencimento" value="${esc(vencimento)}"></label>`}
                     <div class="cliValorTotal"><span>Valor a pagar</span><b>R$ ${moeda(valor)}</b></div>
                     <div class="cliAcoes"><button type="button" class="cliBotaoSec" data-acao="trocarCliente">Outro cliente</button>
                     <button type="button" class="cliBotaoPri" data-acao="confirmar">${direto ? "Pagar nesta conta" : "Usar esta conta"}</button></div></div>`;
-                let campoVenc = modal.querySelector("#cliVencimento");
-                if (campoVenc) campoVenc.oninput = campoVenc.onchange = () => { vencimento = campoVenc.value; };
             }
             modal.addEventListener("click", async e => {
                 let b = e.target.closest("[data-acao], [data-cliente], [data-conta]");
@@ -463,7 +460,7 @@
                 else if (acao === "confirmar") {
                     b.disabled = true;
                     let conta = clienteAtual.contas.find(c => c.id === contaId);
-                    terminar(await montarPagamento(clienteAtual, conta, registros, direto ? null : vencimento));
+                    terminar(await montarPagamento(clienteAtual, conta, registros));
                 }
             });
             if (direto) clienteAtual ? passoConta() : passoCliente("");
@@ -1068,8 +1065,7 @@
         .folhaPagamentoValor { white-space: nowrap; }
         .folhaPagamentoValor i { font-style: normal; color: #9ca3af !important; margin: 0 7px; }
         .folhaPagamentoValor b.folhaPagamentoVenc { font-size: 13px; color: #1d2433 !important; }
-        .cliVencimento { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; font-size: 14px; font-weight: 600; }
-        .cliVencimento input { width: auto; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 15px; }
+
         .folhaPagamentoValor span { font-size: 11px; color: #6b7280 !important; }
         .folhaPagamentoValor b { font-size: 15px; color: #166534 !important; }
         .folhaPagamentoTexto p { margin: 1px 0; font-size: 12px; line-height: 1.45; }
