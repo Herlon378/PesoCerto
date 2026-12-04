@@ -2820,3 +2820,22 @@ input.npValor:focus { border-color: #4ade80; box-shadow: 0 0 0 3px rgba(74,222,1
     #folhaRelatorio .folhaLoteTopo .folhaSecao { font-size: 14px; }
     #folhaRelatorio .folhaSecaoGeral { margin-top: 14px; }
 }
+
+/* resumo geral (relatório com vários lotes): lista compacta rótulo ... valor
+   em 3 colunas, sem quadros -- antes eram 8 quadradinhos que tomavam meia folha */
+.folhaResumoLista { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 22px; margin: 6px 0 8px; }
+.folhaResumoLista div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; border-bottom: 1px solid #e5e7eb; min-width: 0; }
+.folhaResumoLista span { font-size: 12px; color: #6b7280 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.folhaResumoLista b { font-size: 13px; text-align: right; white-space: nowrap; flex-shrink: 0; }
+@media print {
+    .folhaResumoLista { margin: 4px 0 6px; column-gap: 18px; }
+    .folhaResumoLista div { padding: 2px 0; }
+    .folhaResumoLista span { font-size: 11px; }
+    .folhaResumoLista b { font-size: 12px; }
+}
+@media screen and (max-width: 640px) {
+    .folhaResumoLista { grid-template-columns: 1fr; }
+}
+body.modoDesktop .folhaResumoLista span { font-size: 14px; }
+body.modoDesktop .folhaResumoLista b { font-size: 16px; }
+@media print { body.modoDesktop .folhaResumoLista span { font-size: 11px; } body.modoDesktop .folhaResumoLista b { font-size: 12px; } }

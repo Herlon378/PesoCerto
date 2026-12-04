@@ -3008,28 +3008,30 @@ function montarPdfRelatorio(r, pagamento){
     });
 
     if(multiplos){
-        // resumo geral: mesmos quadros (4 por linha) dos lotes
+        // resumo geral: lista compacta "rótulo ... valor" em 3 colunas (sem
+        // quadros), igual à folha impressa
         let g = calcularResumoGeral(registros);
         let itens = itensResumoGeral(g);
-        let porLinha = 4, gap = 2, largura = (W - gap * (porLinha - 1)) / porLinha, alturaQ = 10.5;
+        let porLinha = 3, gap = 6, largura = (W - gap * (porLinha - 1)) / porLinha, alturaQ = 5.6;
         let linhasQ = Math.ceil(itens.length / porLinha);
-        garantir(12 + linhasQ * (alturaQ + gap) + (g.notaArroba ? 6 : 0));
+        garantir(10 + linhasQ * alturaQ + (g.notaArroba ? 6 : 0));
         y += 4;
         cor(AZUL, "fill"); pdf.rect(L, y - 4, 1.2, 6, "F");
         fonte(12, true); cor(ESCURO); pdf.text("Resumo geral", L + 3.5, y);
         let larguraTituloGeral = pdf.getTextWidth("Resumo geral"); // medida na fonte do título
         fonte(8.5, false); cor(CINZA); pdf.text("todos os lotes", L + 3.5 + larguraTituloGeral + 3, y);
-        y += 3;
+        y += 2;
         itens.forEach(([rotulo, valor], i) => {
             let col = i % porLinha;
-            if(i > 0 && col === 0) y += alturaQ + gap;
+            if(i > 0 && col === 0) y += alturaQ;
             let x = L + col * (largura + gap);
-            cor(CLARO, "fill"); cor(LINHA, "draw"); pdf.setLineWidth(0.3);
-            pdf.roundedRect(x, y, largura, alturaQ, 1.8, 1.8, "FD");
-            fonte(6.5, true); cor(CINZA); pdf.text(rotulo.toUpperCase(), x + 2.5, y + 3.8);
-            fonte(9.5, true); cor(ESCURO); pdf.text(cortar(valor, largura - 5), x + 2.5, y + 8.4);
+            fonte(8, false); cor(CINZA); pdf.text(rotulo, x, y + 3.9);
+            let larguraRotulo = pdf.getTextWidth(rotulo);
+            fonte(8.5, true); cor(ESCURO);
+            pdf.text(cortar(valor, largura - larguraRotulo - 3), x + largura, y + 3.9, { align: "right" });
+            cor(LINHA, "draw"); pdf.setLineWidth(0.2); pdf.line(x, y + alturaQ - 0.2, x + largura, y + alturaQ - 0.2);
         });
-        y += alturaQ + 4;
+        y += alturaQ + 3;
         if(g.notaArroba){ fonte(8, false); cor(CINZA); pdf.text(g.notaArroba, L, y + 2); y += 6; }
         garantir(14);
         y += 2;
@@ -3280,8 +3282,10 @@ async function prepararImpressao(){
 
     if(multiplos){
         let g = calcularResumoGeral(registros);
-        html += `<h2 class="folhaSecao folhaSecaoGeral">Resumo geral <small>todos os lotes</small></h2><section class="folhaResumo folhaResumoCompacto">`;
-        itensResumoGeral(g).forEach(([rotulo, valor]) => { html += quadro(rotulo, valor); });
+        // lista compacta (rótulo ... valor) em colunas, sem quadros -- ocupa
+        // bem menos papel que os 8 quadradinhos de antes
+        html += `<h2 class="folhaSecao folhaSecaoGeral">Resumo geral <small>todos os lotes</small></h2><section class="folhaResumoLista">`;
+        itensResumoGeral(g).forEach(([rotulo, valor]) => { html += `<div><span>${esc(rotulo)}</span><b>${esc(valor)}</b></div>`; });
         html += `</section>`;
         if(g.notaArroba) html += `<p class="folhaNotaGeral">${esc(g.notaArroba)}</p>`;
         html += `<section class="folhaTotalGeral"><span>${animaisGeral} animais · ${formatarPeso(kgGeral)} kg</span><b>TOTAL GERAL A PAGAR: R$ ${formatarMoeda(totalGeral)}</b></section>`;
