@@ -3,7 +3,7 @@
 // ========================================
 // VERSAO_PESOCERTO acompanha o número do cache do service-worker.js
 // (pesagem-gado-vNNN) -- os dois sobem juntos a cada publicação.
-const VERSAO_PESOCERTO = "224";
+const VERSAO_PESOCERTO = "225";
 const CREDITO_PESOCERTO = "Software desenvolvido por Herlon Reis · Telefone (69) 99326-0065";
 
 // rodapé de TODA folha impressa (Ctrl+P): versão | crédito | página N/T.
@@ -2944,12 +2944,14 @@ function montarPdfRelatorio(r, pagamento){
         let maior = kgs.length ? Math.max(...kgs) : 0, menor = kgs.length ? Math.min(...kgs) : 0;
         let valorMedio = d.totalAnimais ? d.totalRS / d.totalAnimais : 0;
 
-        if(multiplos){
+        // mesmo estilo com 1 ou com vários lotes: título do lote com o
+        // subtotal à direita + uma linha de números (sem os quadros)
+        {
             garantir(14);
             y += 3;
             cor(AZUL, "fill"); pdf.rect(L, y - 4, 1.2, 6, "F");
             fonte(12, true); cor(ESCURO);
-            let titulo = `Lote ${indice + 1}: ${registro.descricao || "Sem lote"}`;
+            let titulo = multiplos ? `Lote ${indice + 1}: ${registro.descricao || "Sem lote"}` : `Lote: ${registro.descricao || "Sem lote"}`;
             let larguraTitulo = pdf.getTextWidth(titulo);
             pdf.text(titulo, L + 3.5, y);
             fonte(8.5, false); cor(CINZA);
@@ -2964,36 +2966,6 @@ function montarPdfRelatorio(r, pagamento){
             y += 5 + linhasLote.length * 3.6;
         }
 
-        if(!multiplos){
-        // ---------- quadros de resumo (4 por linha) ----------
-        let quadros = [
-            ["ANIMAIS", String(d.totalAnimais)],
-            ["PESO TOTAL", formatarPeso(d.totalKg) + " kg"],
-            ["PESO MÉDIO", formatarPeso(Math.round(d.mediaKg * 10) / 10) + " kg"],
-            ["MAIS PESADO", formatarPeso(maior) + " kg"],
-            ["MAIS LEVE", formatarPeso(menor) + " kg"]
-        ];
-        if(!multiplos) quadros.push(["PREÇO", textoPreco(d)]);
-        quadros.push(["VALOR MÉDIO / ANIMAL", "R$ " + formatarMoeda4(valorMedio)]);
-        quadros.push(["R$ MÉDIO POR KG", "R$ " + formatarMoeda4(d.kgImplicitoMedio)]);
-        if(d.ehArroba) quadros.push(["TOTAL EM ARROBAS", formatarArroba4(d.totalArroba)]);
-        quadros.push([multiplos ? "SUBTOTAL DESTE LOTE" : "VALOR TOTAL", "R$ " + formatarMoeda(d.totalRS), true]);
-        let porLinha = 4, gap = 2.5, largura = (W - gap * (porLinha - 1)) / porLinha, alturaQ = 12.5;
-        garantir(Math.ceil(quadros.length / porLinha) * (alturaQ + gap) + 2);
-        y += 2;
-        quadros.forEach(([rotulo, valor, destaque], i) => {
-            let col = i % porLinha;
-            if(i > 0 && col === 0) y += alturaQ + gap;
-            let x = L + col * (largura + gap);
-            cor(destaque ? [236, 253, 243] : CLARO, "fill"); cor(destaque ? [52, 211, 153] : LINHA, "draw");
-            pdf.setLineWidth(0.3);
-            pdf.roundedRect(x, y, largura, alturaQ, 1.8, 1.8, "FD");
-            fonte(6.5, true); cor(CINZA); pdf.text(rotulo, x + 2.5, y + 4.3);
-            fonte(destaque ? 11.5 : 10, true); cor(destaque ? [4, 120, 87] : ESCURO);
-            pdf.text(cortar(valor, largura - 5), x + 2.5, y + 9.8);
-        });
-        y += alturaQ + 5;
-        }
 
         // ---------- pesos em duas colunas (1|2, 3|4...) ----------
         let temExtra = d.ehArroba || d.ehValorAnimal || d.ehFaixas;
@@ -3002,8 +2974,8 @@ function montarPdfRelatorio(r, pagamento){
         let colunas = temExtra
             ? [["Nº", 8, "c"], ["PESO", 19, "c"], [rotuloExtra, 17, "c"], ["VALOR", 23, "c"], ["OBS.", meio - 67, "l"]]
             : [["Nº", 8, "c"], ["PESO", 22, "c"], ["VALOR", 26, "c"], ["OBS.", meio - 56, "l"]];
-        let alturaLinha = multiplos ? 4.7 : 5.6; // vários lotes: linhas mais baixas, cabe numa folha
-        let alturaCab = multiplos ? 5.2 : 6.2;
+        let alturaLinha = 4.7; // linhas baixas: cabe mais numa folha
+        let alturaCab = 5.2;
         let cabecalhoTabela = () => {
             [0, meio + 4].forEach(dx => {
                 // cabeçalho só com linhas (sem faixa preta: gastava tinta demais)
@@ -3045,9 +3017,9 @@ function montarPdfRelatorio(r, pagamento){
         y += 3;
     });
 
-    if(multiplos){
+    {
         // resumo geral: lista compacta "rótulo ... valor" em 3 colunas (sem
-        // quadros), igual à folha impressa
+        // quadros), igual à folha impressa -- com 1 lote também
         let g = calcularResumoGeral(registros);
         let itens = itensResumoGeral(g);
         let porLinha = 3, gap = 6, largura = (W - gap * (porLinha - 1)) / porLinha, alturaQ = 5.6;
@@ -3055,9 +3027,10 @@ function montarPdfRelatorio(r, pagamento){
         garantir(10 + linhasQ * alturaQ + (g.notaArroba ? 6 : 0));
         y += 4;
         cor(AZUL, "fill"); pdf.rect(L, y - 4, 1.2, 6, "F");
-        fonte(12, true); cor(ESCURO); pdf.text("Resumo geral", L + 3.5, y);
-        let larguraTituloGeral = pdf.getTextWidth("Resumo geral"); // medida na fonte do título
-        fonte(8.5, false); cor(CINZA); pdf.text("todos os lotes", L + 3.5 + larguraTituloGeral + 3, y);
+        let tituloResumo = multiplos ? "Resumo geral" : "Resumo";
+        fonte(12, true); cor(ESCURO); pdf.text(tituloResumo, L + 3.5, y);
+        let larguraTituloGeral = pdf.getTextWidth(tituloResumo); // medida na fonte do título
+        if(multiplos){ fonte(8.5, false); cor(CINZA); pdf.text("todos os lotes", L + 3.5 + larguraTituloGeral + 3, y); }
         y += 2;
         itens.forEach(([rotulo, valor], i) => {
             let col = i % porLinha;
@@ -3077,7 +3050,7 @@ function montarPdfRelatorio(r, pagamento){
         fonte(9, false); cor(CINZA);
         pdf.text(`${animaisGeral} animais · ${formatarPeso(kgGeral)} kg`, L + 4, y + 7);
         fonte(12, true); cor(ESCURO);
-        pdf.text("TOTAL GERAL A PAGAR: R$ " + formatarMoeda(totalGeral), R - 4, y + 7.3, { align: "right" });
+        pdf.text((multiplos ? "TOTAL GERAL A PAGAR: R$ " : "TOTAL A PAGAR: R$ ") + formatarMoeda(totalGeral), R - 4, y + 7.3, { align: "right" });
         y += 15;
     }
 
@@ -3259,11 +3232,12 @@ async function prepararImpressao(){
         let menor = pesos.length ? Math.min(...pesos) : 0;
         let valorMedio = d.totalAnimais ? d.totalRS / d.totalAnimais : 0;
 
-        if(multiplos){
-            // vários lotes: título com o subtotal + uma linha de números
-            html += `<div class="folhaLoteTopo"><h2 class="folhaSecao">Lote ${indice + 1}: ${esc(registro.descricao || "Sem lote")} <small>${textoPreco(d)}</small></h2><b class="folhaLoteSubtotal">R$ ${formatarMoeda(d.totalRS)}</b></div>`;
+        // mesmo estilo com 1 ou com vários lotes: título com o subtotal + uma linha de números
+        {
+            html += `<div class="folhaLoteTopo"><h2 class="folhaSecao">${multiplos ? `Lote ${indice + 1}: ` : "Lote: "}${esc(registro.descricao || "Sem lote")} <small>${textoPreco(d)}</small></h2><b class="folhaLoteSubtotal">R$ ${formatarMoeda(d.totalRS)}</b></div>`;
             html += `<p class="folhaLoteLinha">${linhaResumoLote(d, registro).map(esc).join(" · ")}</p>`;
-        } else {
+        }
+        if(false){
         html += `<section class="folhaResumo">`;
         html += quadro("Animais", d.totalAnimais);
         html += quadro("Peso total", formatarPeso(d.totalKg) + " kg");
@@ -3310,15 +3284,15 @@ async function prepararImpressao(){
         html += `<table class="folhaTabela folhaTabelaSimples"><thead>${espacoTopo(nColunas)}<tr>${cabecalho}</tr></thead><tbody>${lista.map((p, i) => `<tr>${celulas(p, i)}</tr>`).join("")}</tbody>${espacoBase(nColunas)}</table>`;
     });
 
-    if(multiplos){
+    {
         let g = calcularResumoGeral(registros);
         // lista compacta (rótulo ... valor) em colunas, sem quadros -- ocupa
-        // bem menos papel que os 8 quadradinhos de antes
-        html += `<h2 class="folhaSecao folhaSecaoGeral">Resumo geral <small>todos os lotes</small></h2><section class="folhaResumoLista">`;
+        // bem menos papel que os 8 quadradinhos de antes (1 lote também)
+        html += `<h2 class="folhaSecao folhaSecaoGeral">${multiplos ? "Resumo geral <small>todos os lotes</small>" : "Resumo"}</h2><section class="folhaResumoLista">`;
         itensResumoGeral(g).forEach(([rotulo, valor]) => { html += `<div><span>${esc(rotulo)}</span><b>${esc(valor)}</b></div>`; });
         html += `</section>`;
         if(g.notaArroba) html += `<p class="folhaNotaGeral">${esc(g.notaArroba)}</p>`;
-        html += `<section class="folhaTotalGeral"><span>${animaisGeral} animais · ${formatarPeso(kgGeral)} kg</span><b>TOTAL GERAL A PAGAR: R$ ${formatarMoeda(totalGeral)}</b></section>`;
+        html += `<section class="folhaTotalGeral"><span>${animaisGeral} animais · ${formatarPeso(kgGeral)} kg</span><b>${multiplos ? "TOTAL GERAL A PAGAR" : "TOTAL A PAGAR"}: R$ ${formatarMoeda(totalGeral)}</b></section>`;
     }
 
     if(pagamento && typeof htmlPagamentoFolha === "function") html += htmlPagamentoFolha(pagamento);
@@ -3484,7 +3458,6 @@ function dadosCabecalhoFolha(registros){
     let itens = inicios.length
         ? [["Início", semSegundos(inicios[0])], ["Fim", semSegundos(fim)]]
         : [["Data da pesagem", semSegundos(fim)]];
-    if(registros.length === 1) itens.push(["Lote", r.descricao || "Sem lote"]);
     itens.push(["Lançado por", r.criadoPor || obterUsuarioLogado() || "—"]);
     return itens;
 }
@@ -3492,7 +3465,7 @@ function dadosCabecalhoFolha(registros){
 function itensResumoGeral(g){
     let lista = (itens) => itens.map(x => formatarPeso(x.peso)).join(" · ") + " kg";
     let itens = [
-        ["Lotes", String(g.lotes)],
+        ...(g.lotes > 1 ? [["Lotes", String(g.lotes)]] : []),
         ["Animais", String(g.animais)],
         ["Peso total", formatarPeso(g.kg) + " kg"]
     ];
