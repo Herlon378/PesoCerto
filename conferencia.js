@@ -308,7 +308,7 @@ function abrirConferencia(c){
         </tbody></table>
         <h2 class="folhaSecao">Lista de pesos <small>na ordem em que foram pesados — a mesma linha não é o mesmo animal</small></h2>
         <table class="folhaTabela"><thead><tr><th>Nº</th><th>Origem</th><th>Chegada</th><th>Obs.</th></tr></thead><tbody>${linhasPesos}</tbody></table>
-        <footer class="folhaRodape"><small>Relatório gerado pelo PesoCerto</small></footer>
+        <footer class="folhaRodape"><small class="folhaCredito">${CREDITO_PESOCERTO} · PesoCerto v${VERSAO_PESOCERTO}</small></footer>
     `;
 
     conferenciaAberta = c;
@@ -435,12 +435,7 @@ function montarPdfConferencia(registros, c){
         linhas.push([i + 1, i < k.pesosOrigem.length ? formatarPeso(k.pesosOrigem[i]) + " kg" : "—", i < k.pesosChegada.length ? formatarPeso(k.pesosChegada[i]) + " kg" : "—", String((c.pesos[i] && c.pesos[i].obs) || "").slice(0, 40)]);
     }
     tabela(["Nº", "ORIGEM", "CHEGADA", "OBS."], [20, 45, 45, 76], linhas);
-    let total = pdf.getNumberOfPages();
-    for(let i = 1; i <= total; i++){
-        pdf.setPage(i); fonte(7.5, false); cor([156, 163, 175]);
-        pdf.text("Relatório gerado pelo PesoCerto", L, 290);
-        pdf.text(`Página ${i} de ${total}`, R, 290, { align: "right" });
-    }
+    desenharRodapePdf(pdf, L, R);
     return pdf;
 }
 

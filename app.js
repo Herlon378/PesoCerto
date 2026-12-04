@@ -1,3 +1,39 @@
+// ========================================
+// VERSÃO E RODAPÉ DAS IMPRESSÕES
+// ========================================
+// VERSAO_PESOCERTO acompanha o número do cache do service-worker.js
+// (pesagem-gado-vNNN) -- os dois sobem juntos a cada publicação.
+const VERSAO_PESOCERTO = "223";
+const CREDITO_PESOCERTO = "Software desenvolvido por Herlon Reis · Telefone (69) 99326-0065";
+
+// rodapé de TODA folha impressa (Ctrl+P): versão | crédito | página N/T.
+// Usa as caixas de margem do @page (dentro da margem de baixo da folha); o
+// Chrome deixa de imprimir o rodapé próprio dele (endereço do site e data).
+(function instalarRodapeImpressao(){
+    if(typeof document === "undefined" || document.getElementById("estiloRodapeImpressao")) return;
+    let s = document.createElement("style");
+    s.id = "estiloRodapeImpressao";
+    let fonte = "font-family: Inter, system-ui, Arial, sans-serif; font-size: 7.5pt; color: #9ca3af;";
+    s.textContent = `@page {
+        @bottom-left { content: "PesoCerto v${VERSAO_PESOCERTO}"; ${fonte} vertical-align: middle; }
+        @bottom-center { content: "${CREDITO_PESOCERTO}"; ${fonte} vertical-align: middle; }
+        @bottom-right { content: "Página " counter(page) "/" counter(pages); ${fonte} vertical-align: middle; }
+    }`;
+    (document.head || document.documentElement).appendChild(s);
+})();
+
+// rodapé das páginas de um PDF (jsPDF, A4 em mm): mesmo conteúdo da impressão
+function desenharRodapePdf(pdf, L, R){
+    let total = pdf.getNumberOfPages();
+    for(let i = 1; i <= total; i++){
+        pdf.setPage(i);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(7); pdf.setTextColor(156, 163, 175);
+        pdf.text("PesoCerto v" + VERSAO_PESOCERTO, L, 290);
+        pdf.text(CREDITO_PESOCERTO, (L + R) / 2, 290, { align: "center" });
+        pdf.text(`Página ${i}/${total}`, R, 290, { align: "right" });
+    }
+}
+
 // quantos critérios (grupos de animais com lote/preço próprios) uma mesma
 // pesagem pode ter -- cada um tem o bloco "blocoCriterioN" na Nova Pesagem
 const MAX_CRITERIOS_PESAGEM = 4;
@@ -3059,14 +3095,8 @@ function montarPdfRelatorio(r, pagamento){
         pdf.text(cortar(nome, larguraAss), x + larguraAss / 2, y + 5, { align: "center" });
     });
 
-    // ---------- rodapé com número da página ----------
-    let total = pdf.getNumberOfPages();
-    for(let i = 1; i <= total; i++){
-        pdf.setPage(i);
-        fonte(7.5, false); cor([156, 163, 175]);
-        pdf.text("Relatório gerado pelo PesoCerto", L, 290);
-        pdf.text(`Página ${i} de ${total}`, R, 290, { align: "right" });
-    }
+    // ---------- rodapé: versão | crédito | página ----------
+    desenharRodapePdf(pdf, L, R);
     return pdf;
 }
 
@@ -3299,7 +3329,7 @@ async function prepararImpressao(){
                 <div><span></span>${ehCompra ? "Vendedor" : "Comprador"}</div>
                 <div><span></span>${esc(nomeFazendaAtual())}</div>
             </div>
-            <small>Relatório gerado pelo PesoCerto</small>
+            <small class="folhaCredito">${esc(CREDITO_PESOCERTO)} · PesoCerto v${VERSAO_PESOCERTO}</small>
         </footer>
     `;
 

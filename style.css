@@ -2036,6 +2036,8 @@ textarea {
 .folhaAssinaturas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-bottom: 16px; font-size: 13px; }
 .folhaAssinaturas span { display: block; border-top: 1px solid #1d2433; margin: 46px 0 6px; height: 0; }
 .folhaRodape small { color: #9ca3af !important; font-size: 11px; }
+/* no papel o crédito vai no rodapé de cada página (@page, ver app.js) */
+@media print { .folhaRodape small.folhaCredito { display: none; } }
 .botoes-impressao { max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 @media (max-width: 640px) {
     #folhaRelatorio { padding: 18px 14px; margin: 6px 0; font-size: 13px; }
