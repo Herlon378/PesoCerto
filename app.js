@@ -3,7 +3,7 @@
 // ========================================
 // VERSAO_PESOCERTO acompanha o número do cache do service-worker.js
 // (pesagem-gado-vNNN) -- os dois sobem juntos a cada publicação.
-const VERSAO_PESOCERTO = "223";
+const VERSAO_PESOCERTO = "224";
 const CREDITO_PESOCERTO = "Software desenvolvido por Herlon Reis · Telefone (69) 99326-0065";
 
 // rodapé de TODA folha impressa (Ctrl+P): versão | crédito | página N/T.
@@ -1916,6 +1916,9 @@ function montarCriteriosPesagem(){
     // do operador apertar "Iniciar Pesagem" de novo) -- sem isso, reabrir a
     // pesagem depois de restaurar um rascunho apagaria tudo que já tinha
     let anteriores = criteriosPesagem;
+    // hora em que a pesagem começou -- fica em cada critério (vai junto no
+    // rascunho, então sobrevive a uma queda do app) e é salva na pesagem
+    let inicioSessao = ((anteriores || []).find(c => c && c.inicio) || {}).inicio || new Date().toLocaleString("pt-BR");
     criteriosPesagem = [];
     let indice = 0;
     for(let n of SUFIXOS_CRITERIOS){
@@ -1936,7 +1939,8 @@ function montarCriteriosPesagem(){
             rendimento: rendEl ? rendEl.value : "",
             descricao: loteEl ? loteEl.value : "",
             faixaPeso: obterFaixaPesoCriterio(n),
-            pesos: pesosExistentes
+            pesos: pesosExistentes,
+            inicio: inicioSessao
         });
         indice++;
     }
@@ -2922,14 +2926,12 @@ function montarPdfRelatorio(r, pagamento){
     // ---------- dados ----------
     let dados = [
         [ehCompra ? "VENDEDOR" : "COMPRADOR / VENDEDOR", r.vendedor || "Não informado"],
-        ["DATA DA PESAGEM", calcularDadosCompletos(r).dataHora],
-        [multiplos ? "LOTES" : "LOTE", registros.map(x => x.descricao || "Sem lote").join(", ")],
-        ["LANÇADO POR", r.criadoPor || obterUsuarioLogado() || "—"]
+        ...dadosCabecalhoFolha(registros).map(([rot, val]) => [rot.toUpperCase(), val])
     ];
     dados.forEach(([rotulo, valor], i) => {
-        let x = L + i * (W / 4);
+        let x = L + i * (W / dados.length);
         fonte(7, true); cor(CINZA); pdf.text(rotulo, x, y);
-        fonte(9.5, true); cor(ESCURO); pdf.text(cortar(valor, W / 4 - 3), x, y + 5);
+        fonte(9.5, true); cor(ESCURO); pdf.text(cortar(valor, W / dados.length - 3), x, y + 5);
     });
     y += 11;
 
@@ -3241,11 +3243,9 @@ async function prepararImpressao(){
                 <small>Emitido em ${new Date().toLocaleString("pt-BR")}</small>
             </div>
         </header>
-        <section class="folhaDados">
+        <section class="folhaDados" style="--colunasDados: ${1 + dadosCabecalhoFolha(registros).length}">
             <div><span>${ehCompra ? "Vendedor" : "Comprador / Vendedor"}</span><b>${esc(r.vendedor || "Não informado")}</b></div>
-            <div><span>Data da pesagem</span><b>${esc(calcularDadosCompletos(r).dataHora)}</b></div>
-            <div><span>${multiplos ? "Lotes" : "Lote"}</span><b>${esc(registros.map(x => x.descricao || "Sem lote").join(", "))}</b></div>
-            <div><span>Lançado por</span><b>${esc(r.criadoPor || obterUsuarioLogado() || "—")}</b></div>
+            ${dadosCabecalhoFolha(registros).map(([rot, val]) => `<div><span>${esc(rot)}</span><b>${esc(val)}</b></div>`).join("")}
         </section>
     `;
 
@@ -3471,6 +3471,24 @@ function calcularResumoGeral(registros){
 }
 
 // [rótulo, valor] na ordem em que aparecem nos três formatos
+// cabeçalho do relatório (depois do vendedor/comprador): Início e Fim da
+// pesagem (pesagens antigas, sem a hora de início, mostram só a data), o lote
+// quando é um só (com vários, cada lote já tem o seu título) e quem lançou
+function dadosCabecalhoFolha(registros){
+    let r = registros[0];
+    let semSegundos = t => String(t || "").replace(/^(\d{2}\/\d{2}\/\d{4}),?\s*(\d{1,2}:\d{2})(:\d{2})?.*$/, "$1 $2");
+    let ordem = t => (typeof chaveOrdenacaoLoteMobile === "function" ? chaveOrdenacaoLoteMobile(t) : null) || String(t || "");
+    let inicios = registros.map(x => x.inicio).filter(Boolean).sort((a, b) => ordem(a).localeCompare(ordem(b)));
+    let fins = registros.map(x => x.data).filter(Boolean).sort((a, b) => ordem(a).localeCompare(ordem(b)));
+    let fim = fins.length ? fins[fins.length - 1] : calcularDadosCompletos(r).dataHora;
+    let itens = inicios.length
+        ? [["Início", semSegundos(inicios[0])], ["Fim", semSegundos(fim)]]
+        : [["Data da pesagem", semSegundos(fim)]];
+    if(registros.length === 1) itens.push(["Lote", r.descricao || "Sem lote"]);
+    itens.push(["Lançado por", r.criadoPor || obterUsuarioLogado() || "—"]);
+    return itens;
+}
+
 function itensResumoGeral(g){
     let lista = (itens) => itens.map(x => formatarPeso(x.peso)).join(" · ") + " kg";
     let itens = [

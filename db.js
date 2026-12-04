@@ -21,6 +21,8 @@ function salvarPesagem(){
         rendimento: rendEl ? rendEl.value : "",
         pesos: pesos,
         data: new Date().toLocaleString("pt-BR"),
+        // hora em que a pesagem foi iniciada (o "data" acima é o fim)
+        inicio: (typeof criteriosPesagem !== "undefined" && criteriosPesagem[criterioAtivoIndex] && criteriosPesagem[criterioAtivoIndex].inicio) || null,
         sincronizado: false,
         // presente só quando essa pesagem foi salva junto com outra(s) na
         // mesma sessão (mais de 1 critério usado de uma vez) -- deixa o
