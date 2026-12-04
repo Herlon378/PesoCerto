@@ -559,18 +559,33 @@
         if (c.pixChave) l.push([`Chave PIX (${TIPOS_PIX[c.pixTipo] || "chave"})`, textoChavePix(c.pixTipo, c.pixChave)]);
         return l;
     }
+    // mesmos dados de linhasDadosPagamento, juntos em até 3 linhas corridas:
+    // quem recebe / banco, agência e conta / chave PIX
+    function linhasCorridasPagamento(p) {
+        let c = p.conta, linhas = [];
+        let l1 = [["Favorecido", c.titular]];
+        if (c.documento) l1.push(["CPF/CNPJ", formatarDocumento(c.documento)]);
+        linhas.push(l1);
+        if (c.bancoCodigo) linhas.push([
+            ["Banco", `${c.bancoCodigo} - ${c.bancoNome || nomeBanco(c.bancoCodigo)}`],
+            ["Ag.", c.agencia],
+            [`Conta ${textoTipoConta(c.tipoConta).toLowerCase()}`, c.conta]
+        ]);
+        if (c.pixChave) linhas.push([[`Chave PIX (${TIPOS_PIX[c.pixTipo] || "chave"})`, textoChavePix(c.pixTipo, c.pixChave)]]);
+        return linhas;
+    }
     window.htmlPagamentoFolha = function (p) {
         if (!p || !p.conta) return "";
-        let dados = linhasDadosPagamento(p).map(([r, v]) => `<div><span>${esc(r)}</span><b>${esc(v)}</b></div>`).join("");
-        let qr = p.qr ? `<div class="folhaPixQrCaixa">${svgDoQr(p.qr, 104)}<small>PIX com o valor</small></div>` : "";
+        let linhas = linhasCorridasPagamento(p).map(l => `<p>${l.map(([r, v]) => `<span>${esc(r)}</span> <b>${esc(v)}</b>`).join('<i aria-hidden="true">·</i>')}</p>`).join("");
+        let qr = p.qr ? `<div class="folhaPixQrCaixa">${svgDoQr(p.qr, 78)}<small>PIX com o valor</small></div>` : "";
         return `<section class="folhaPagamento">
-            <h2>Dados para pagamento</h2>
             <div class="folhaPagamentoCorpo">
-                <div class="folhaPagamentoDados">${dados}
-                    <div class="folhaPagamentoValor"><span>Valor a pagar</span><b>R$ ${moeda(p.valor)}</b></div>
+                <div class="folhaPagamentoTexto">
+                    <div class="folhaPagamentoTopo"><h2>Dados para pagamento</h2><div class="folhaPagamentoValor"><span>Valor a pagar</span> <b>R$ ${moeda(p.valor)}</b></div></div>
+                    ${linhas}
+                    ${p.copiaECola ? `<div class="folhaPixCopia"><span>PIX copia e cola:</span> <code>${esc(p.copiaECola)}</code></div>` : ""}
                 </div>${qr}
             </div>
-            ${p.copiaECola ? `<div class="folhaPixCopia"><span>PIX copia e cola:</span> <code>${esc(p.copiaECola)}</code></div>` : ""}
         </section>`;
     };
     window.textoPagamentoWhatsApp = function (p) {
@@ -584,39 +599,50 @@
     // desenha no PDF (jsPDF, mm) a partir de y; devolve o novo y
     window.desenharPagamentoPdf = function (pdf, p, y, L, R, garantir) {
         if (!p || !p.conta) return y;
-        // compacto: dados em 3 colunas (rótulo pequeno em cima, valor embaixo),
-        // o valor a pagar é mais um item, QR menor à direita, copia e cola em 2 linhas
-        let itens = linhasDadosPagamento(p).concat([["Valor a pagar", "R$ " + moeda(p.valor), true]]);
-        let comQr = !!p.qr, tamQr = 27;
-        let areaTexto = (R - L) - 8 - (comQr ? tamQr + 6 : 0);
-        let colunas = 3, larguraCol = areaTexto / colunas, alturaLinha = 8;
-        let linhas = Math.ceil(itens.length / colunas);
-        let copia = p.copiaECola ? pdf.splitTextToSize("PIX copia e cola: " + p.copiaECola, (R - L) - 8).slice(0, 2) : [];
-        let corpo = Math.max(linhas * alturaLinha, comQr ? tamQr + 3 : 0);
-        let altura = 8 + corpo + (copia.length ? copia.length * 2.6 + 2 : 0) + 1;
+        // compacto (igual à folha): título + valor a pagar na mesma linha,
+        // dados em até 3 linhas corridas, QR pequeno à direita, copia e cola embaixo
+        let linhas = linhasCorridasPagamento(p);
+        let comQr = !!p.qr, tamQr = 21;
+        let areaTexto = (R - L) - 6 - (comQr ? tamQr + 5 : 0);
+        let alturaLinha = 4.6;
+        pdf.setFont("courier", "normal"); pdf.setFontSize(5.8);
+        let copia = p.copiaECola ? pdf.splitTextToSize("PIX copia e cola: " + p.copiaECola, areaTexto).slice(0, 3) : [];
+        let alturaTexto = 6.5 + linhas.length * alturaLinha + (copia.length ? copia.length * 2.3 + 1 : 0);
+        let altura = Math.max(alturaTexto, comQr ? tamQr + 4 : 0) + 1.5;
         y = garantir(altura + 3);
         pdf.setDrawColor(43, 90, 163); pdf.setLineWidth(0.4);
         pdf.roundedRect(L, y, R - L, altura, 1.8, 1.8, "S");
-        pdf.setFont("helvetica", "bold"); pdf.setFontSize(8.5); pdf.setTextColor(43, 90, 163);
-        pdf.text("DADOS PARA PAGAMENTO", L + 4, y + 5.2);
-        itens.forEach(([rotulo, valor, destaque], i) => {
-            let x = L + 4 + (i % colunas) * larguraCol, yy = y + 8 + Math.floor(i / colunas) * alturaLinha;
-            pdf.setFont("helvetica", "bold"); pdf.setFontSize(6); pdf.setTextColor(107, 114, 128);
-            pdf.text(rotulo.toUpperCase(), x, yy + 2.6);
-            pdf.setFont("helvetica", "bold"); pdf.setFontSize(destaque ? 10 : 8.8);
-            if (destaque) pdf.setTextColor(22, 101, 52); else pdf.setTextColor(29, 36, 51);
-            let texto = String(valor);
-            while (texto.length > 3 && pdf.getTextWidth(texto) > larguraCol - 2) texto = texto.slice(0, -2) + "…";
-            pdf.text(texto, x, yy + 6.4);
+        let x0 = L + 3;
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(8); pdf.setTextColor(43, 90, 163);
+        pdf.text("DADOS PARA PAGAMENTO", x0, y + 4.8);
+        // valor a pagar alinhado à direita da área de texto
+        let valorTxt = "R$ " + moeda(p.valor);
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(10.5); pdf.setTextColor(22, 101, 52);
+        let xValor = x0 + areaTexto;
+        pdf.text(valorTxt, xValor, y + 5, { align: "right" });
+        let wValor = pdf.getTextWidth(valorTxt);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(107, 114, 128);
+        pdf.text("Valor a pagar ", xValor - wValor - 1, y + 5, { align: "right" });
+        linhas.forEach((l, i) => {
+            let x = x0, yy = y + 6.5 + (i + 1) * alturaLinha - 1;
+            l.forEach(([rotulo, valor], k) => {
+                if (k > 0) { pdf.setFont("helvetica", "normal"); pdf.setFontSize(8); pdf.setTextColor(156, 163, 175); pdf.text("·", x + 1, yy); x += 4; }
+                pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(107, 114, 128);
+                pdf.text(rotulo, x, yy); x += pdf.getTextWidth(rotulo) + 1.4;
+                pdf.setFont("helvetica", "bold"); pdf.setFontSize(9); pdf.setTextColor(29, 36, 51);
+                let texto = String(valor), limite = x0 + areaTexto - x;
+                while (texto.length > 3 && pdf.getTextWidth(texto) > limite) texto = texto.slice(0, -2) + "…";
+                pdf.text(texto, x, yy); x += pdf.getTextWidth(texto) + 1;
+            });
         });
         if (comQr) {
-            let x0 = R - 4 - tamQr, y0 = y + 3, total = p.qr.modulos, m = tamQr / total;
+            let xq = R - 3 - tamQr, yq = y + (altura - tamQr) / 2, total = p.qr.modulos, m = tamQr / total;
             pdf.setFillColor(0, 0, 0);
-            p.qr.quadrados.forEach(q => pdf.rect(x0 + q[0] * m, y0 + q[1] * m, q[2] * m, q[3] * m, "F"));
+            p.qr.quadrados.forEach(q => pdf.rect(xq + q[0] * m, yq + q[1] * m, q[2] * m, q[3] * m, "F"));
         }
         if (copia.length) {
-            pdf.setFont("courier", "normal"); pdf.setFontSize(6); pdf.setTextColor(55, 65, 81);
-            pdf.text(copia, L + 4, y + 8 + corpo + 1.6);
+            pdf.setFont("courier", "normal"); pdf.setFontSize(5.8); pdf.setTextColor(55, 65, 81);
+            pdf.text(copia, x0, y + 6.5 + linhas.length * alturaLinha + 2.3);
         }
         return y + altura + 3;
     };
@@ -1011,20 +1037,25 @@
         }
         /* folha impressa: dados para pagamento */
         /* compacto: 3 colunas, valor a pagar como mais um item, QR pequeno */
-        .folhaPagamento { margin-top: 10px; padding: 8px 12px; border: 1.5px solid #2b5aa3; border-radius: 8px; break-inside: avoid; page-break-inside: avoid; }
-        .folhaPagamento h2 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 1px; text-transform: uppercase; color: #2b5aa3 !important; }
+        /* compacto: título + valor na mesma linha, dados em linhas corridas, QR pequeno */
+        .folhaPagamento { margin-top: 8px; padding: 6px 10px; border: 1.5px solid #2b5aa3; border-radius: 8px; break-inside: avoid; page-break-inside: avoid; }
         .folhaPagamentoCorpo { display: flex; gap: 12px; align-items: center; }
-        .folhaPagamentoDados { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 12px; min-width: 0; }
-        .folhaPagamentoDados div { display: flex; flex-direction: column; min-width: 0; }
-        .folhaPagamentoDados span { font-size: 8.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: #6b7280 !important; }
-        .folhaPagamentoDados b { font-size: 12px; overflow-wrap: anywhere; }
-        .folhaPagamentoValor b { font-size: 14px; color: #166534 !important; }
+        .folhaPagamentoTexto { flex: 1; min-width: 0; }
+        .folhaPagamentoTopo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 3px; }
+        #folhaRelatorio .folhaPagamento h2, .folhaPagamento h2 { margin: 0; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #2b5aa3 !important; }
+        .folhaPagamentoValor { white-space: nowrap; }
+        .folhaPagamentoValor span { font-size: 11px; color: #6b7280 !important; }
+        .folhaPagamentoValor b { font-size: 15px; color: #166534 !important; }
+        .folhaPagamentoTexto p { margin: 1px 0; font-size: 12px; line-height: 1.45; }
+        .folhaPagamentoTexto p span { font-size: 10.5px; color: #6b7280 !important; }
+        .folhaPagamentoTexto p b { font-size: 12.5px; overflow-wrap: anywhere; }
+        .folhaPagamentoTexto p i { font-style: normal; color: #9ca3af !important; margin: 0 7px; }
         .folhaPixQrCaixa { display: flex; flex-direction: column; align-items: center; gap: 1px; flex-shrink: 0; }
-        .folhaPixQrCaixa small { font-size: 8.5px; color: #6b7280 !important; }
-        .folhaPixCopia { margin-top: 5px; font-size: 8px; line-height: 1.3; word-break: break-all; }
+        .folhaPixQrCaixa small { font-size: 8px; color: #6b7280 !important; }
+        .folhaPixCopia { margin-top: 3px; font-size: 7.5px; line-height: 1.25; word-break: break-all; }
         .folhaPixCopia span { font-weight: 700; color: #6b7280 !important; }
-        .folhaPixCopia code { font-size: 8px; color: #374151 !important; }
-        @media (max-width: 600px) { .folhaPagamentoCorpo { flex-direction: column; align-items: stretch; } .folhaPixQrCaixa { align-self: center; } .folhaPagamentoDados { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .folhaPixCopia code { font-size: 7.5px; color: #374151 !important; }
+        @media (max-width: 600px) { .folhaPagamentoCorpo { flex-direction: column; align-items: stretch; } .folhaPixQrCaixa { align-self: center; } .folhaPagamentoTopo { flex-wrap: wrap; } }
         `;
         document.head.appendChild(s);
     }
